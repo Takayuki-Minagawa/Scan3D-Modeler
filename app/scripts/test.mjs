@@ -27,6 +27,8 @@ const entry = {
   geometryExportClient: path.join(appDir, 'src/export/geometryWorkerClient.ts'),
   geometryExportWorker: path.join(appDir, 'src/export/geometry.worker.ts'),
   zipLimits: path.join(appDir, 'src/export/zipLimits.ts'),
+  zipSchema: path.join(appDir, 'src/export/zipSchema.ts'),
+  zipReferences: path.join(appDir, 'src/export/zipReferences.ts'),
   importFiles: path.join(appDir, 'src/capture/importFiles.ts'),
   cameraError: path.join(appDir, 'src/capture/cameraError.ts'),
   videoFrames: path.join(appDir, 'src/db/videoFrames.ts'),
