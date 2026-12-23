@@ -1047,3 +1047,13 @@ label.check {
 .diagnostics-grid dt { font-size: 0.85rem; opacity: 0.8; }
 .diagnostics-grid dd { margin: 4px 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .diagnostics-methods { margin-top: 16px; }
+/* ビューアの視点・表示ツールバー。狭い画面では折り返す。 */
+.viewer-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+.viewer-presets { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.viewer-toolbar button.mini { min-height: 32px; padding: 3px 10px; font-size: 0.82rem; }
+.viewer-scale-bar { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); box-sizing: border-box; padding: 3px 8px 7px; border-radius: 4px; background: color-mix(in srgb, var(--viewer-bg) 80%, transparent); color: var(--text); font-size: 0.75rem; line-height: 1.5; pointer-events: none; }
+.viewer-scale-bar > div { height: 8px; box-sizing: border-box; border: 2px solid currentColor; border-top: 0; }
+.viewer-edge-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 0.83rem; }
+.viewer-edge-legend i { display: inline-block; width: 18px; height: 4px; margin-right: 6px; vertical-align: middle; }
+.cleaning-controls input[type='number'] { width: 100%; max-width: 12rem; box-sizing: border-box; }
+.cleaning-controls label.check { display: flex; align-items: center; }

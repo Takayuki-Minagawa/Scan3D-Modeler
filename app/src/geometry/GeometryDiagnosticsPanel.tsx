@@ -5,12 +5,13 @@ import type { Project } from '../types';
 import { Badge, Section } from '../ui/common';
 import { downloadBlob } from '../ui/misc';
 import { approxSizeMismatchRatio } from '../ui/projectValidation';
+import { CleaningPanel } from './CleaningPanel';
 import { geometryHistoryLabel, geometryOriginLabel } from './labels';
 import { geometryBlob, listGeometryAssets, type GeometryAsset } from './repository';
 import { createGeometryReport, diagnosticScale, type GeometryReport } from './report';
 import { inspectGeometryBlob } from './workerClient';
 
-export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: number }) {
+export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: number; onStorageChanged?: () => void }) {
   const { language, tr } = useI18n();
   const [entries, setEntries] = useState<GeometryAsset[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -19,6 +20,7 @@ export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: 
   const [result, setResult] = useState<{ key: string; report: GeometryReport } | null>(null);
   const [runningKey, setRunningKey] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const listGeneration = useRef(0);
   const selected = entries.find((entry) => entry.asset.id === selectedId);
   const scale = selected ? diagnosticScale(props.project, selected) : undefined;
   const contextKey = JSON.stringify([
@@ -30,6 +32,7 @@ export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: 
 
   useEffect(() => {
     let alive = true;
+    listGeneration.current++;
     setLoading(true);
     setError(null);
     setEntries([]);
@@ -41,6 +44,14 @@ export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: 
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [props.project.id, props.refreshKey]);
+
+  /** 追記した履歴だけを一覧へ反映し、表示中の診断結果と選択は維持する。 */
+  async function reloadHistory() {
+    props.onStorageChanged?.();
+    const generation = listGeneration.current;
+    const next = await listGeometryAssets(props.project.id);
+    if (generation === listGeneration.current) setEntries(next);
+  }
 
   useEffect(() => {
     controllerRef.current?.abort();
@@ -91,7 +102,7 @@ export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: 
   const issueCount = (diagnostics?.degenerateTriangles ?? 0) + (topology?.boundaryEdges ?? 0) +
     (topology?.nonManifoldEdges ?? 0) + (topology?.inconsistentWindingEdges ?? 0) + (topology?.duplicateTriangles ?? 0);
 
-  return (
+  return (<>
     <Section title={tr('形状診断', 'Geometry diagnostics')}>
       <p className="hint">{tr(
         '保存履歴から対象を選び、寸法と三角面を検査します。診断で形状を変更することはありません。',
@@ -180,5 +191,6 @@ export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: 
         'Self-intersections, vertex manifoldness, outward orientation and physical accuracy are unchecked. Zero findings do not certify watertightness or FEM suitability.',
       )}</p>
     </Section>
-  );
+    <CleaningPanel key={props.project.id} project={props.project} entries={entries} loading={loading} onSaved={reloadHistory} />
+  </>);
 }

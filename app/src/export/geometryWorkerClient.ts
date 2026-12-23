@@ -1,6 +1,8 @@
 import type { GeometryKind } from '../geometry/data';
 
-export type GeometryExportMode = 'ply' | 'stl';
+/** 点群にも使えるPLY以外は、すべてサーフェス専用。値はそのまま拡張子になる。 */
+export type SurfaceExportMode = 'stl' | 'msh' | 'vtk' | 'inp' | 'obj';
+export type GeometryExportMode = 'ply' | SurfaceExportMode;
 
 export interface GeometryExportRequest {
   blob: Blob;

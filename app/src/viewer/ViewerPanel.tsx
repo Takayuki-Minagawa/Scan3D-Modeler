@@ -1,22 +1,48 @@
+import { scaleSourceForEntry } from '../geometry/coordinateFrame';
 import { useEffect, useRef, useState } from 'react';
 import { updateProjectScaleCalibration } from '../db/projects';
 import { localizeError } from '../errorText';
 import { geometryHistoryLabel } from '../geometry/labels';
+import { diagnosticScale } from '../geometry/report';
 import { listGeometryAssets, loadGeometry, type GeometryAsset } from '../geometry/repository';
 import { useI18n } from '../i18n';
 import type { Project } from '../types';
 import { Badge, Section } from '../ui/common';
-import { ThreeView, type MeasurementPoint } from './threeView';
+import { downloadBlob, timestampName } from '../ui/misc';
+import { useTheme } from '../ui/theme';
+import { ThreeView, type MeasurementPoint, type ViewPreset } from './threeView';
+import { EDGE_OVERLAY_COLORS, edgeCount } from './edgeOverlay';
+import { computeEdgeOverlay } from './edgeOverlayClient';
+import { chooseScaleBar, scaleBarLabel, type ScaleBarBasis } from './scaleBar';
+import { ScaleBarOverlay } from './ScaleBarOverlay';
+import { drawSnapshotAnnotations, snapshotFileName } from './snapshot';
 import {
   calibrationMatchesSource,
   makeScaleCalibration,
   modelDistance,
-  scaleSourceForAsset,
   scaleSourcesMatch,
   type ScaleCalibrationSource,
 } from './scale';
 
 type Loaded = GeometryAsset;
+
+type EdgeStatus =
+  | { state: 'busy' | 'skipped' }
+  | { state: 'done'; boundary: number; nonManifold: number }
+  | { state: 'error'; error: { ja: string; en: string } };
+
+const VIEW_PRESETS: { id: ViewPreset; ja: string; en: string; labelJa: string; labelEn: string }[] = [
+  { id: 'front', ja: '正面', en: 'Front', labelJa: '正面から表示', labelEn: 'Front view' },
+  { id: 'back', ja: '背面', en: 'Back', labelJa: '背面から表示', labelEn: 'Back view' },
+  { id: 'left', ja: '左', en: 'Left', labelJa: '左から表示', labelEn: 'Left view' },
+  { id: 'right', ja: '右', en: 'Right', labelJa: '右から表示', labelEn: 'Right view' },
+  { id: 'top', ja: '上', en: 'Top', labelJa: '上から表示', labelEn: 'Top view' },
+  { id: 'bottom', ja: '下', en: 'Bottom', labelJa: '下から表示', labelEn: 'Bottom view' },
+  { id: 'isometric', ja: '等角', en: 'Isometric', labelJa: '等角で表示', labelEn: 'Isometric view' },
+];
+
+const isDemoEntry = (entry: GeometryAsset | null) =>
+  entry?.stage?.demo === true || entry?.stage?.origin === 'demo';
 
 const EMPTY_COORDINATES = ['', '', '', '', '', ''] as const;
 
@@ -29,6 +55,8 @@ export function ViewerPanel(props: {
   const { language, tr } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<ThreeView | null>(null);
+  const [view, setView] = useState<ThreeView | null>(null);
+  const { resolvedTheme } = useTheme();
   const [entries, setEntries] = useState<GeometryAsset[]>([]);
   const [cloudId, setCloudId] = useState('');
   const [meshId, setMeshId] = useState('');
@@ -36,6 +64,13 @@ export function ViewerPanel(props: {
   const [mesh, setMesh] = useState<Loaded | null>(null);
   const [showPoints, setShowPoints] = useState(true);
   const [showMesh, setShowMesh] = useState(true);
+  const [meshData, setMeshData] = useState<{ positions: Float32Array; indices: Uint32Array } | null>(null);
+  const [orthographic, setOrthographic] = useState(false);
+  const [wireframe, setWireframe] = useState(false);
+  const [showEdges, setShowEdges] = useState(false);
+  const [edgeStatus, setEdgeStatus] = useState<EdgeStatus | null>(null);
+  const [savingImage, setSavingImage] = useState(false);
+  const [imageError, setImageError] = useState<{ ja: string; en: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ ja: string; en: string } | null>(null);
   const [measurementMode, setMeasurementMode] = useState(false);
@@ -45,8 +80,8 @@ export function ViewerPanel(props: {
   const [knownDistance, setKnownDistance] = useState('');
   const [scaleStatus, setScaleStatus] = useState<{ ja: string; en: string } | null>(null);
   const visibleSources: ScaleCalibrationSource[] = [];
-  if (showPoints && cloud) visibleSources.push(scaleSourceForAsset(cloud.asset, cloud.stage));
-  if (showMesh && mesh) visibleSources.push(scaleSourceForAsset(mesh.asset, mesh.stage));
+  if (showPoints && cloud) visibleSources.push(scaleSourceForEntry(cloud));
+  if (showMesh && mesh) visibleSources.push(scaleSourceForEntry(mesh));
   const framesMatch =
     visibleSources.length > 0 &&
     visibleSources.every((source) => scaleSourcesMatch(source, visibleSources[0]));
@@ -57,6 +92,13 @@ export function ViewerPanel(props: {
       calibrationMatchesSource(props.project.scaleCalibration, source),
     );
   const factor = calibrationApplies ? (props.project.scaleCalibration?.factor ?? 1) : 1;
+  const scaleBasis: ScaleBarBasis = calibrationApplies
+    ? 'calibrated'
+    : props.project.scaleCalibration
+      ? 'model'
+      : 'uncalibrated';
+  // 件数を形状診断と一致させるため、表示全体ではなくこのサーフェス単独の倍率で判定する。
+  const meshFactor = mesh ? diagnosticScale(props.project, mesh).factor : 1;
   // 再読込(refreshKey更新)でgeometryを作り直した直後に現在の表示ON/OFFを
   // 再適用するための参照(新規作成されたPoints/Meshは既定でvisibleのため)
   const visRef = useRef({ points: true, mesh: true });
@@ -67,9 +109,11 @@ export function ViewerPanel(props: {
     view.setScale(1);
     view.setMeasurementEnabled(false, syncMeasurementPoints);
     viewRef.current = view;
+    setView(view);
     return () => {
       view.dispose();
       viewRef.current = null;
+      setView(null);
     };
   }, []);
 
@@ -185,10 +229,10 @@ export function ViewerPanel(props: {
         view.setVisibility('mesh', visRef.current.mesh);
         const nextSources: ScaleCalibrationSource[] = [];
         if (visRef.current.points && nextCloud) {
-          nextSources.push(scaleSourceForAsset(nextCloud.loaded.asset, nextCloud.loaded.stage));
+          nextSources.push(scaleSourceForEntry(nextCloud.loaded));
         }
         if (visRef.current.mesh && nextMesh) {
-          nextSources.push(scaleSourceForAsset(nextMesh.loaded.asset, nextMesh.loaded.stage));
+          nextSources.push(scaleSourceForEntry(nextMesh.loaded));
         }
         const nextFactor =
           nextSources.length > 0 &&
@@ -200,6 +244,7 @@ export function ViewerPanel(props: {
         view.setScale(nextFactor);
         setCloud(nextCloud?.loaded ?? null);
         setMesh(nextMesh?.loaded ?? null);
+        setMeshData(nextMesh && { positions: nextMesh.positions, indices: nextMesh.indices });
         view.fit();
       } catch (e) {
         if (!alive) return;
@@ -207,6 +252,7 @@ export function ViewerPanel(props: {
         view.setMesh(null);
         setCloud(null);
         setMesh(null);
+        setMeshData(null);
         setError(localizeError(e));
       } finally {
         if (alive) setLoading(false);
@@ -226,11 +272,72 @@ export function ViewerPanel(props: {
     viewRef.current?.setVisibility('mesh', showMesh);
   }, [showMesh]);
 
-  const isDemo = cloud?.stage?.demo || mesh?.stage?.demo;
+  useEffect(() => {
+    view?.setProjection(orthographic ? 'orthographic' : 'perspective');
+  }, [view, orthographic]);
+  useEffect(() => {
+    view?.setWireframe(wireframe);
+  }, [view, wireframe]);
+
+  useEffect(() => {
+    if (!view || !showEdges || !meshData) return;
+    const controller = new AbortController();
+    setEdgeStatus({ state: 'busy' });
+    computeEdgeOverlay({ ...meshData, factor: meshFactor }, controller.signal)
+      .then((overlay) => {
+        if (controller.signal.aborted) return;
+        view.setEdgeOverlay(overlay);
+        setEdgeStatus(
+          overlay
+            ? {
+                state: 'done',
+                boundary: edgeCount(overlay.boundary),
+                nonManifold: edgeCount(overlay.nonManifold),
+              }
+            : { state: 'skipped' },
+        );
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setEdgeStatus({ state: 'error', error: localizeError(cause) });
+      });
+    return () => {
+      controller.abort();
+      view.setEdgeOverlay(null);
+      setEdgeStatus(null);
+    };
+  }, [view, showEdges, meshData, meshFactor]);
+
+  const isDemo = isDemoEntry(cloud) || isDemoEntry(mesh);
+  const hasGeometry = Boolean(cloud || mesh);
+  const hasVisibleGeometry = visibleSources.length > 0;
   const rawDistance =
     measurementPoints.length === 2
       ? modelDistance(measurementPoints[0], measurementPoints[1])
       : null;
+
+  async function saveImage(): Promise<void> {
+    if (!view) return;
+    const showsDemo = (showPoints && isDemoEntry(cloud)) || (showMesh && isDemoEntry(mesh));
+    setSavingImage(true);
+    setImageError(null);
+    try {
+      const blob = await view.capturePng((ctx, frame) => {
+        const bar = frame.unitsPerPixel === null ? null : chooseScaleBar(frame.unitsPerPixel);
+        drawSnapshotAnnotations(ctx, frame, frame.theme, {
+          scaleBar: bar && {
+            ...bar,
+            label: scaleBarLabel(bar.length, props.project.unit, scaleBasis, language),
+          },
+          demoLabel: showsDemo ? tr('デモデータ(合成)', 'Demo data (synthetic)') : null,
+        });
+      });
+      downloadBlob(blob, snapshotFileName(props.project.name, timestampName()));
+    } catch (cause) {
+      setImageError(localizeError(cause));
+    } finally {
+      setSavingImage(false);
+    }
+  }
 
   function toggleMeasurement(): void {
     const next = !measurementMode;
@@ -410,7 +517,58 @@ export function ViewerPanel(props: {
           })}
         </div>
       )}
+      <div className="viewer-toolbar">
+        <div className="viewer-presets" role="group" aria-label={tr('視点プリセット', 'View presets')}>
+          {VIEW_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              className="mini"
+              aria-label={tr(preset.labelJa, preset.labelEn)}
+              disabled={!hasVisibleGeometry}
+              onClick={() => view?.setViewPreset(preset.id)}
+            >
+              {tr(preset.ja, preset.en)}
+            </button>
+          ))}
+        </div>
+        <label
+          className="check"
+          title={tr(
+            'スケールバーは正射影でのみ表示します。透視投影では奥行きによって長さが変わるためです。',
+            'The scale bar appears only in orthographic projection because on-screen length varies with depth in perspective.',
+          )}
+        >
+          <input
+            type="checkbox"
+            checked={orthographic}
+            onChange={(e) => setOrthographic(e.target.checked)}
+          />
+          {tr('正射影（スケールバー）', 'Orthographic (scale bar)')}
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={wireframe} onChange={(e) => setWireframe(e.target.checked)} />
+          {tr('ワイヤーフレーム', 'Wireframe')}
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={showEdges} onChange={(e) => setShowEdges(e.target.checked)} />
+          {tr('境界辺・非多様体辺', 'Boundary / non-manifold edges')}
+        </label>
+        <button
+          className="mini"
+          disabled={!hasGeometry || loading || savingImage}
+          onClick={() => void saveImage()}
+        >
+          {tr('PNG保存', 'Save PNG')}
+        </button>
+      </div>
+      {imageError && (
+        <p className="warn-box" role="alert">
+          {tr('画像を保存できません: ', 'Could not save the image: ')}
+          {tr(imageError.ja, imageError.en)}
+        </p>
+      )}
       <div className="viewer" ref={containerRef}>
+        <ScaleBarOverlay view={view} unit={props.project.unit} basis={scaleBasis} />
         {!loading && !cloud && !mesh && (
           <div className="viewer-empty">
             {tr('表示できる3Dデータがまだありません。', 'No 3D data is available to display yet.')}
@@ -422,6 +580,44 @@ export function ViewerPanel(props: {
           </div>
         )}
       </div>
+      {showEdges && (
+        <div className="viewer-edge-legend" role="status">
+          {!mesh && !loading && tr('辺を表示できるサーフェスがありません。', 'There is no surface to show edges for.')}
+          {edgeStatus?.state === 'busy' && tr('辺を検査中…', 'Checking edges…')}
+          {edgeStatus?.state === 'skipped' &&
+            tr(
+              '辺の検査は未実施です。頂点または三角形が20万を超えています。',
+              'Edge check skipped: the surface exceeds 200,000 vertices or triangles.',
+            )}
+          {edgeStatus?.state === 'error' && (
+            <>
+              {tr('辺を検査できません: ', 'Could not check edges: ')}
+              {tr(edgeStatus.error.ja, edgeStatus.error.en)}
+            </>
+          )}
+          {edgeStatus?.state === 'done' && (
+            <>
+              <span>
+                <i style={{ background: EDGE_OVERLAY_COLORS[resolvedTheme].boundary }} />
+                {tr(
+                  `境界辺（1面のみ）: ${edgeStatus.boundary.toLocaleString()}`,
+                  `Boundary edges (one face): ${edgeStatus.boundary.toLocaleString()}`,
+                )}
+              </span>
+              <span>
+                <i style={{ background: EDGE_OVERLAY_COLORS[resolvedTheme].nonManifold }} />
+                {tr(
+                  `非多様体辺（3面以上）: ${edgeStatus.nonManifold.toLocaleString()}`,
+                  `Non-manifold edges (3+ faces): ${edgeStatus.nonManifold.toLocaleString()}`,
+                )}
+              </span>
+              {!showMesh && (
+                <span>{tr('サーフェス非表示中は辺も表示しません。', 'Edges are hidden while the surface is hidden.')}</span>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {!coordinateSource && visibleSources.length > 1 && (
         <p className="warn-box">
           {tr(
@@ -529,8 +725,8 @@ export function ViewerPanel(props: {
           <p className="hint" role="status" aria-live="polite">{scaleStatus && tr(scaleStatus.ja, scaleStatus.en)}</p>
           <p className="hint">
             {tr(
-              '校正は表示とPLY/STL出力に適用されます。元の段階データは上書きしません。',
-              'Calibration is applied to display and PLY/STL export. Original stage data is never overwritten.',
+              '校正は表示と形状ファイルの出力に適用されます。元の段階データは上書きしません。',
+              'Calibration is applied to display and geometry file export. Original stage data is never overwritten.',
             )}
           </p>
         </div>

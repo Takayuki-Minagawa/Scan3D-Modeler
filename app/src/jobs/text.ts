@@ -207,6 +207,17 @@ export function formatStageStats(
     頂点数: ['頂点数', 'Vertices'],
     三角形数: ['三角形数', 'Triangles'],
     備考: ['備考', 'Note'],
+    処理前の頂点数: ['処理前の頂点数', 'Vertices before'],
+    処理前の三角形数: ['処理前の三角形数', 'Triangles before'],
+    溶接した頂点数: ['溶接した頂点数', 'Welded vertices'],
+    除去した退化面数: ['除去した退化面数', 'Degenerate faces removed'],
+    除去した重複面数: ['除去した重複面数', 'Duplicate faces removed'],
+    除去した浮遊成分数: ['除去した浮遊成分数', 'Floating components removed'],
+    除去した浮遊成分の面数: ['除去した浮遊成分の面数', 'Faces in removed components'],
+    反転した面数: ['反転した面数', 'Faces flipped'],
+    境界辺数: ['境界辺数', 'Boundary edges'],
+    非多様体辺数: ['非多様体辺数', 'Non-manifold edges'],
+    向き不整合辺数: ['向き不整合辺数', 'Inconsistent winding edges'],
   };
   const failedNotes: Record<string, [string, string]> = {
     ジョブ中止により未完了: ['ジョブ中止により未完了', 'Incomplete because the job was canceled'],

@@ -19,7 +19,9 @@
 | カメラ撮影UI（静止画・録画） | 実装済み。ただし実機カメラでの動作確認は未完了 |
 | 外部3D形状の取込・ビューア | PLY点群・三角形／四角形面、ASCII/binary STLを入力単位指定で取り込み、別履歴として表示。合成デモも表示。タッチ操作と2点間スケール校正に対応 |
 | 形状診断 | 保存履歴から対象を選び、寸法・三角形面積合計・退化面・境界辺・非多様体辺・向き不整合・重複面を非破壊で検査。条件と由来を含むJSONを保存可能 |
-| 出力 | プロジェクトZIP、保存履歴を選んで点群PLY／サーフェスPLY・STLを出力。由来が一致する保存済みスケールを適用。ZIPは保存前に復元上限を検査 |
+| サーフェスのクリーニング | 頂点の溶接(許容誤差)、退化面・重複面・浮遊成分の除去、面の向きの統一を行い、元形状を変更せず「クリーニング済み」履歴として追記。穴埋め・自己交差の解消は未対応 |
+| ビューア補助 | 視点プリセット、正射影時のスケールバー、PNG保存、ワイヤーフレームと境界辺・非多様体辺の重ね表示 |
+| 出力 | プロジェクトZIP、保存履歴を選んで点群PLY／サーフェスPLY・STL・MSH 2.2・VTK・INP(S3)・OBJを出力(いずれも表面の三角形メッシュで、四面体ソリッドメッシュではありません)。由来が一致する保存済みスケールを適用。ZIPは保存前に復元上限を検査 |
 | オフライン利用 | PWAとしてインストール可能。初回準備後はアプリ本体をオフラインで起動可能 |
 | 表示言語・外観 | 日本語を標準とし、英語／ライト・ダークテーマへ切替可能 |
 | 簡易マニュアル | アプリ内で日本語・英語の手順を表示 |
@@ -62,7 +64,7 @@ npm run typecheck
 3. 「パイプライン」で画像セット診断を確認します。必要なら「画像」で候補画像を確認し、焦点距離の候補と根拠を記録します。**デモ生成**で後段の流れを確認するか、「取込」でPLY/STLの入力単位を選択して実形状を追加できます。
 4. 「ビューア」で点群・サーフェスを確認します。形状上の2点（またはX/Y/Z座標）と実測距離を指定すると、現在の再構成系列のスケールを設定できます。ここで表示されるデモ結果は実データの再構成結果ではありません。
 5. 「形状診断」で保存履歴から点群またはサーフェスを選び、「形状を診断」を実行します。結果と検査条件を確認し、必要なら「診断JSONを保存」で記録します。
-6. 「出力」からプロジェクトZIPを保存します。形状は保存履歴を選び、点群をPLY、サーフェスをPLYまたはSTLで保存できます。校正済みPLY/STLには倍率を適用しますが、IndexedDBとZIP内の元段階データは上書きしません。128MiBを超えるZIPは対応ブラウザの直接保存を利用します。形状出力はWorkerで処理し、中止できます。読込先では同じプロジェクト単位を指定してください。
+6. 「出力」からプロジェクトZIPを保存します。形状は保存履歴を選び、点群をPLY、サーフェスをPLY・STL・MSH・VTK・INP・OBJで保存できます。MSH・VTK・INP・OBJも表面の三角形メッシュ(シェル)で、INPは厚さ・材料・シェル断面の定義が別途必要です。校正済みの形状出力には倍率を適用しますが、IndexedDBとZIP内の元段階データは上書きしません。128MiBを超えるZIPは対応ブラウザの直接保存を利用します。形状出力はWorkerで処理し、中止できます。読込先では同じプロジェクト単位を指定してください。
 
 再構成をやり直して座標系列が変わると、以前の校正は自動適用されません。ビューアで2点を選び直してください。ストレージ使用率が高い場合は、プロジェクトZIPを退避し、復元できることを確認してから不要なプロジェクトを削除できます。
 
@@ -121,7 +123,9 @@ Scan2FEM is an experimental, static web application for organizing photos and vi
 | Camera capture UI (photos and recordings) | Implemented, but not yet validated with physical cameras |
 | External geometry import and viewer | Imports PLY points/triangles/quads and ASCII/binary STL with a selected input unit, preserving separate history. Also displays synthetic demo geometry and supports touch and two-point scale calibration |
 | Geometry diagnostics | Select a stored history entry to inspect dimensions, triangle area, degenerate faces, boundary/non-manifold edges, inconsistent winding and duplicate faces without changing it. Save a JSON report with methods and provenance |
-| Export | Project ZIP and history-selected point-cloud PLY or surface PLY/STL; applies source-matched calibration. ZIP export checks restore limits before writing |
+| Surface cleaning | Welds vertices (with tolerance), removes degenerate, duplicate and floating faces and unifies orientation, appending a Cleaned history entry without changing the source. Hole filling and self-intersection repair are not supported |
+| Viewer aids | Preset views, a scale bar in orthographic projection, PNG snapshots, and wireframe / boundary and non-manifold edge overlays |
+| Export | Project ZIP and history-selected point-cloud PLY or surface PLY, STL, MSH 2.2, VTK, INP (S3) and OBJ (all triangular surface meshes, not tetrahedral solid meshes); applies source-matched calibration. ZIP export checks restore limits before writing |
 | Offline use | Installable as a PWA; after initial preparation, the app shell can start offline |
 | Language and appearance | Japanese by default; English and light/dark themes can be selected |
 | Quick guide | Available in the app in Japanese and English |
@@ -164,7 +168,7 @@ Camera APIs require a secure context (HTTPS or `localhost`). Compatibility with 
 3. Check the image-set diagnostics in **Pipeline** and review flagged images in **Images**. Record a focal hint and its source if needed. Run **Generate demo** to inspect the downstream workflow, or add PLY/STL geometry with an explicit input unit in **Import**.
 4. Inspect the point cloud and surface in **Viewer**. Pick two geometry points (or enter X/Y/Z coordinates) and their measured distance to calibrate the current reconstruction series. Demo results are not reconstructions of your input data.
 5. In **Diagnostics**, choose a point cloud or surface from the stored history and select **Inspect geometry**. Review the results and methods, then use **Save diagnostics JSON** if needed.
-6. Save a project ZIP from **Export**, or select stored geometry from history: PLY for point clouds and PLY/STL for surfaces. Calibrated PLY/STL receives the scale factor, while original stage data in IndexedDB and ZIP stays unchanged. ZIPs over 128 MiB require direct saving in a supported browser. Geometry export runs in a cancelable Worker. Select the same project unit in the receiving application.
+6. Save a project ZIP from **Export**, or select stored geometry from history: PLY for point clouds and PLY, STL, MSH, VTK, INP or OBJ for surfaces. MSH, VTK, INP and OBJ are triangular surface (shell) meshes; INP still needs thickness, material and a shell section. Calibrated geometry export receives the scale factor, while original stage data in IndexedDB and ZIP stays unchanged. ZIPs over 128 MiB require direct saving in a supported browser. Geometry export runs in a cancelable Worker. Select the same project unit in the receiving application.
 
 After reconstruction is rerun into a different coordinate series, an older calibration is not applied automatically; pick two points again. When storage usage is high, export a project ZIP and verify restoration before deleting unneeded projects.
 
