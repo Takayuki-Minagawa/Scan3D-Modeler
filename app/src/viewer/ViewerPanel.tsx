@@ -98,6 +98,10 @@ export function ViewerPanel(props: {
       calibrationMatchesSource(props.project.scaleCalibration, source),
     );
   const factor = calibrationApplies ? (props.project.scaleCalibration?.factor ?? 1) : 1;
+  // 表示倍率が変わると同じ数値でも切る位置が変わるため、入力済みの位置は既定(外接箱の中央)へ戻す。
+  useEffect(() => {
+    setClipInput((current) => (current.position === null ? current : { ...current, position: null }));
+  }, [factor]);
   const scaleBasis: ScaleBarBasis = calibrationApplies
     ? 'calibrated'
     : props.project.scaleCalibration
@@ -589,9 +593,18 @@ export function ViewerPanel(props: {
           </div>
           <p className="hint">
             {tr(
-              `表示だけを切り、保存データは変えません(PNGには切った状態で写ります)。位置は現在の表示倍率 ×${Number(factor.toPrecision(7))} の寸法です。実際に削除するには「形状診断」の「切断平面で削除」に同じ値を入力してください。`,
-              `This only hides part of the display; stored data does not change (saved PNGs show the cut). The position uses dimensions at the current display scale ×${Number(factor.toPrecision(7))}. To delete that side, enter the same values under Delete by cutting plane in Diagnostics.`,
-            )}
+              `表示だけを切り、保存データは変えません(PNGには切った状態で写ります)。位置は現在の表示倍率 ×${Number(factor.toPrecision(7))} の寸法です。`,
+              `This only hides part of the display; stored data does not change (saved PNGs show the cut). The position uses dimensions at the current display scale ×${Number(factor.toPrecision(7))}.`,
+            )}{' '}
+            {visibleSources.length > 1 && !framesMatch
+              ? tr(
+                '表示中の点群とサーフェスは座標系列が異なるため、この位置は「切断平面で削除」の値と一致しない場合があります。削除する対象だけを表示してから位置を決めてください。',
+                'The displayed point cloud and surface belong to different coordinate series, so this position may not match Delete by cutting plane. Show only the geometry you intend to cut before choosing the position.',
+              )
+              : tr(
+                '実際に削除するには「形状診断」の「切断平面で削除」に同じ値を入力してください。',
+                'To delete that side, enter the same values under Delete by cutting plane in Diagnostics.',
+              )}
           </p>
         </div>
       )}
