@@ -54,3 +54,78 @@ test('framesOfVideo matches by sourceAssetId, and by name only when the name is 
   const duplicate = { id: 'v9', kind: 'video', name: 'clip.webm' };
   assert.deepEqual(framesOfVideo(video, [...assets, duplicate]).map((a) => a.id), ['f1']);
 });
+
+// runner.ts は読込時にBroadcastChannelを購読し、Nodeではプロセスが終了しなくなるため外す。
+delete globalThis.BroadcastChannel;
+const { advanceFrame, unrecordedFrames } = await import('../.test-build/frameExtract.mjs');
+
+const STEP = 250;
+const newCheckpoint = () => ({
+  stageId: 's', nextMs: 0, kept: 0, scanned: 0, lastThumb: null, lastBlurThumb: null,
+});
+// 鮮明 → 重複 → ブレ → ブレ重複 → 同じ構図の鮮明 → 別構図の鮮明 → ブレ
+const clip = [[10, true], [11, true], [50, false], [51, false], [50, true], [90, true], [120, false]]
+  .map(([value, sharp]) => ({ sharp, thumb: new Float32Array(4).fill(value) }));
+
+/** エンジンのループと同じ順序で処理し、crashAt のコマは保存後・checkpoint前に落とす。 */
+async function runClip(store, checkpoint, { crashAt = -1, frames = clip } = {}) {
+  let persisted = structuredClone(checkpoint);
+  const cp = structuredClone(checkpoint);
+  const savedFrames = unrecordedFrames(cp, store);
+  for (let t = cp.nextMs; t < frames.length * STEP; t += STEP) {
+    const { sharp, thumb } = frames[t / STEP];
+    await advanceFrame(cp, { t, stepMs: STEP, sharp, thumb }, savedFrames.get(Math.round(t)), async () => {
+      store.push({ id: `a${store.length}`, kind: 'frame', stageId: 's', quality: { sharp }, meta: { timeMs: t } });
+    });
+    if (t / STEP === crashAt) return { persisted, crashed: true };
+    persisted = structuredClone(cp);
+  }
+  return { persisted, crashed: false };
+}
+
+test('frame extraction resumed after a crash between frame save and checkpoint equals an uninterrupted run', async () => {
+  const expectedStore = [];
+  const { persisted: expected } = await runClip(expectedStore, newCheckpoint());
+  assert.deepEqual(expectedStore.map((a) => a.meta.timeMs), [0, 500, 1000, 1250, 1500]);
+  assert.equal(expected.kept, 3);
+  assert.equal(expected.scanned, clip.length);
+
+  for (let crashAt = 0; crashAt < clip.length; crashAt++) {
+    const store = [];
+    // 同じコマで2回続けて落ちても増えない。
+    const first = await runClip(store, newCheckpoint(), { crashAt });
+    const second = await runClip(store, first.persisted, { crashAt });
+    assert.equal(second.crashed, true);
+    const { persisted } = await runClip(store, second.persisted);
+    assert.deepEqual(store, expectedStore, `crash at frame ${crashAt}`);
+    assert.deepEqual(persisted, expected, `crash at frame ${crashAt}`);
+  }
+});
+
+test('an already saved frame keeps its stored verdict, and old checkpoints without lastBlurThumb resume', async () => {
+  const never = async () => assert.fail('must not save again');
+  const { lastBlurThumb: _absent, ...oldCheckpoint } = newCheckpoint();
+  const thumb = new Float32Array(4).fill(7);
+  const cp = { ...oldCheckpoint };
+  await advanceFrame(cp, { t: 0, stepMs: STEP, sharp: true, thumb }, { quality: { sharp: false } }, never);
+  assert.deepEqual(cp, { ...newCheckpoint(), nextMs: STEP, scanned: 1, lastBlurThumb: thumb });
+
+  let saves = 0;
+  const old = { ...oldCheckpoint };
+  await advanceFrame(old, { t: 0, stepMs: STEP, sharp: false, thumb }, undefined, async () => { saves++; });
+  await advanceFrame(old, { t: STEP, stepMs: STEP, sharp: false, thumb }, undefined, async () => { saves++; });
+  assert.equal(saves, 1);
+  assert.deepEqual([old.kept, old.scanned, old.nextMs], [0, 2, STEP * 2]);
+});
+
+test('unrecordedFrames ignores other stages, thumbnails, recorded frames and frames without a time', () => {
+  const frame = (id, extra) => ({ id, kind: 'frame', stageId: 's', meta: { timeMs: 500 }, ...extra });
+  const found = unrecordedFrames({ stageId: 's', nextMs: 499.6 }, [
+    frame('hit'),
+    frame('otherStage', { stageId: 'x', meta: { timeMs: 750 } }),
+    frame('thumb', { kind: 'thumbnail', meta: { timeMs: 750 } }),
+    frame('recorded', { meta: { timeMs: 250 } }),
+    frame('noTime', { meta: undefined }),
+  ]);
+  assert.deepEqual([...found].map(([t, a]) => [t, a.id]), [[500, 'hit']]);
+});

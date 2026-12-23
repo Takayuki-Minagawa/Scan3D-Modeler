@@ -30,6 +30,7 @@ const entry = {
   zipSchema: path.join(appDir, 'src/export/zipSchema.ts'),
   zipReferences: path.join(appDir, 'src/export/zipReferences.ts'),
   importFiles: path.join(appDir, 'src/capture/importFiles.ts'),
+  frameExtract: path.join(appDir, 'src/capture/frameExtract.ts'),
   cameraError: path.join(appDir, 'src/capture/cameraError.ts'),
   videoFrames: path.join(appDir, 'src/db/videoFrames.ts'),
   projectValidation: path.join(appDir, 'src/ui/projectValidation.ts'),
