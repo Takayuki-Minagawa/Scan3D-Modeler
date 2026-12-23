@@ -114,6 +114,7 @@ export function cutPoints(positions: Float32Array, plane: CutPlane): PlaneCutGeo
  * 残る頂点は座標も順序も変えず、切り口の頂点をその後ろへ並べる。面の向きも保つ。
  * 平面に全体が載る面は、外向き法線の形状を平面で切ったときと同じになるよう、
  * 法線が残す側を向く面(中身が削除側にある面)だけを削除する。
+ * 太さが最大座標の数ulp(十数ulp未満)しかない部分では、丸めで切り口どうしが触れ、非多様体辺ができることがある。
  */
 export function cutMesh(
   positions: Float32Array, indices: Uint32Array, plane: CutPlane,

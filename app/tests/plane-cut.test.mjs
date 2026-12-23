@@ -83,6 +83,24 @@ function assertSound(result, welded = 0) {
   return topology;
 }
 
+/** 閉じた入力では、境界は切り口だけにできる。平面から離れた境界頂点は隙間を意味する。 */
+function assertBoundaryOnPlane({ positions, indices }, { normal, offset }, magnitude) {
+  const count = new Map();
+  for (let i = 0; i < indices.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const key = [indices[i + k], indices[i + ((k + 1) % 3)]].sort((a, b) => a - b).join();
+      count.set(key, (count.get(key) ?? 0) + 1);
+    }
+  }
+  for (const [key, faces] of count) {
+    if (faces !== 1) continue;
+    for (const vertex of key.split(',').map(Number)) {
+      const height = normal.reduce((sum, value, axis) => sum + value * positions[vertex * 3 + axis], -offset);
+      assert.ok(Math.abs(height) / Math.hypot(...normal) <= magnitude * 2 ** -20, `crack at ${key}`);
+    }
+  }
+}
+
 test('a cube cut through the middle leaves one simple loop that hole filling closes to half the volume', () => {
   for (const axis of ['x', 'y', 'z']) {
     for (const keep of ['greater', 'less']) {
@@ -240,6 +258,7 @@ test('random planes through random closed surfaces keep every invariant', () => 
         const height = plane.normal.reduce((sum, value, axis) => sum + value * result.positions[i + axis], 0);
         assert.ok((height - plane.offset) / length >= -magnitude * 2 ** -20);
       }
+      assertBoundaryOnPlane(result, plane, magnitude);
       const area = analyzeGeometry(result.positions, result.indices).surfaceArea;
       if (!isUnchangedCut(result.stats)) assert.ok(area < before.surfaceArea * (1 + 1e-6));
       sides.push(area);
@@ -271,11 +290,13 @@ test('needle triangles whose cut collapses in Float32 leave no cracks or zero-ar
     // 入力の時点でつぶれている形状は対象外。
     if (input.degenerateTriangles || input.topology.weldedVertexCount || input.topology.boundaryEdges ||
         input.topology.nonManifoldEdges) continue;
-    const { positions: out, indices: faces } = cut(source, axisPlane('z', 99.6 + 0.8 * next(), 'greater'));
+    const plane = axisPlane('z', 99.6 + 0.8 * next(), 'greater');
+    const { positions: out, indices: faces } = cut(source, plane);
     const { degenerateTriangles, topology } = analyzeGeometry(out, faces);
     assert.equal(degenerateTriangles, 0);
     assert.equal(topology.nonManifoldEdges, 0);
     assert.equal(topology.inconsistentWindingEdges, 0);
+    assertBoundaryOnPlane({ positions: out, indices: faces }, plane, 101);
     boundaryLoops({ indices: faces });
     checked++;
   }
