@@ -6,7 +6,7 @@ import { buildCleanedRecords } from '../.test-build/cleanedStage.mjs';
 import { coordinateStageId, scaleSourceForEntry } from '../.test-build/coordinateFrame.mjs';
 import { analyzeGeometry } from '../.test-build/diagnostics.mjs';
 
-const OPTIONS = { weldTolerance: 0, minComponentPercent: 0, minComponentTriangles: 0, orient: false };
+const OPTIONS = { weldTolerance: 0, minComponentPercent: 0, minComponentTriangles: 0, orient: false, maxHoleEdges: 0 };
 const clean = (positions, indices, options = {}) => cleanMesh(
   Float32Array.from(positions), Uint32Array.from(indices), { ...OPTIONS, ...options },
 );
@@ -239,6 +239,7 @@ test('empty results, invalid settings and oversized input fail explicitly', () =
   for (const options of [
     { weldTolerance: -1 }, { weldTolerance: NaN }, { weldTolerance: Infinity },
     { minComponentPercent: 101 }, { minComponentTriangles: 1.5 },
+    { maxHoleEdges: 2 }, { maxHoleEdges: 3.5 }, { maxHoleEdges: 201 }, { maxHoleEdges: -1 }, { maxHoleEdges: undefined },
   ]) assert.throws(() => clean(positions, indices, options), /設定値が不正/);
   assert.throws(() => clean(positions, indices, { weldTolerance: 1e-300 }), /小さすぎます/);
   assert.throws(() => cleanMesh(new Float32Array(9), new Uint32Array((CLEANING_MAX_TRIANGLES + 1) * 3), OPTIONS), /上限/);
@@ -265,6 +266,165 @@ test('an unwelded mesh at the triangle limit is accepted', () => {
     assert.equal(stats.boundaryEdges, side * 4);
     assert.equal(stats.remainingComponents, 1);
   }
+});
+
+/** 多角形の側壁(外周と底は開いた帯)。上端を閉じる面が無い筒。 */
+function tube(outline, height = 1, top = () => height) {
+  const n = outline.length;
+  const positions = [
+    ...outline.flatMap(([x, y]) => [x, y, 0]), ...outline.flatMap(([x, y], i) => [x, y, top(i)]),
+  ];
+  const indices = outline.flatMap((_, i) => {
+    const j = (i + 1) % n;
+    return [i, j, n + j, i, n + j, n + i];
+  });
+  return { positions, indices };
+}
+
+function assertClosedFill(result, holes, faces) {
+  assert.equal(result.stats.filledHoles, holes);
+  assert.equal(result.stats.filledTriangles, faces);
+  assert.equal(result.stats.unfilledLoops, 0);
+  assert.equal(result.stats.boundaryEdges, 0);
+  assert.equal(result.stats.nonManifoldEdges, 0);
+  assert.equal(result.stats.inconsistentWindingEdges, 0);
+  agreesWithDiagnostics(result);
+}
+
+test('a cube missing one face closes outward without moving or adding vertices', () => {
+  const full = cube([100, 100, 100]);
+  for (let side = 0; side < 6; side++) {
+    const mesh = { ...full, indices: full.indices.filter((_, i) => Math.floor(i / 6) !== side) };
+    const untouched = clean(mesh.positions, mesh.indices);
+    assert.equal(untouched.stats.boundaryEdges, 4);
+    assert.equal(untouched.stats.filledHoles, 0);
+    for (const orient of [false, true]) {
+      const inputPositions = Float32Array.from(mesh.positions);
+      const inputIndices = Uint32Array.from(mesh.indices);
+      const options = { ...OPTIONS, maxHoleEdges: 4, orient };
+      const result = cleanMesh(inputPositions, inputIndices, options);
+      assertClosedFill(result, 1, 2);
+      assert.equal(result.stats.outputVertices, 8);
+      assert.equal(result.stats.flippedTriangles, 0);
+      assert.ok(Math.abs(volume(result.positions, result.indices) - 1) < 1e-6);
+      assert.deepEqual([...result.indices].slice(0, 30), [...untouched.indices]);
+      assert.deepEqual([...inputPositions], mesh.positions);
+      assert.deepEqual([...inputIndices], mesh.indices);
+      assert.deepEqual(cleanMesh(inputPositions, inputIndices, options), result);
+    }
+  }
+  // 閉じて初めて内向きと分かる殻も、向き統一ONなら外向きになる。
+  const inverted = flipFaces({ ...full, indices: full.indices.slice(6) }, Array.from({ length: 10 }, (_, i) => i));
+  const result = clean(inverted.positions, inverted.indices, { maxHoleEdges: 4, orient: true });
+  assertClosedFill(result, 1, 2);
+  assert.equal(result.stats.flippedTriangles, 10);
+  assert.ok(volume(result.positions, result.indices) > 0);
+});
+
+test('hexagonal and concave holes are filled exactly inside their outline', () => {
+  const hexagon = Array.from({ length: 6 }, (_, i) => [Math.cos(i * Math.PI / 3), Math.sin(i * Math.PI / 3)]);
+  const outlines = [
+    [hexagon, 1.5 * Math.sqrt(3)],
+    [[[0, 0], [3, 0], [3, 1], [1, 1], [1, 3], [0, 3]], 5], // L字
+    [[[0, 0], [5, 0], [5, 3], [4, 3], [4, 1], [1, 1], [1, 3], [0, 3]], 9], // コの字
+    [[[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [1, 2], [0, 2]], 6], // 一直線に並ぶ頂点を含む
+  ];
+  for (const [outline, area] of outlines) {
+    const mesh = tube(outline);
+    const result = clean(mesh.positions, mesh.indices, { maxHoleEdges: outline.length });
+    assertClosedFill(result, 2, 2 * (outline.length - 2));
+    assert.ok(Math.abs(volume(result.positions, result.indices) - area) < 1e-5);
+    // 蓋がはみ出したり折り重なったりすれば、面積の合計が増える。
+    const perimeter = outline.reduce((sum, [x, y], i) => {
+      const [u, v] = outline[(i + 1) % outline.length];
+      return sum + Math.hypot(u - x, v - y);
+    }, 0);
+    const { surfaceArea } = analyzeGeometry(result.positions, result.indices);
+    assert.ok(Math.abs(surfaceArea - (perimeter + 2 * area)) < 1e-5);
+  }
+});
+
+test('a concave hole inside a flat sheet is filled in the sheet plane', () => {
+  // 5x5格子から、L字に並ぶ5セルを除く。
+  const missing = new Set(['1,1', '2,1', '3,1', '1,2', '1,3']);
+  const positions = [];
+  const indices = [];
+  for (let y = 0; y <= 5; y++) for (let x = 0; x <= 5; x++) positions.push(x, y, 0);
+  for (let y = 0; y < 5; y++) {
+    for (let x = 0; x < 5; x++) {
+      if (missing.has(`${x},${y}`)) continue;
+      const a = y * 6 + x;
+      indices.push(a, a + 1, a + 7, a, a + 7, a + 6);
+    }
+  }
+  const result = clean(positions, indices, { maxHoleEdges: 12 });
+  assert.equal(result.stats.filledHoles, 1);
+  assert.equal(result.stats.filledTriangles, 10);
+  assert.equal(result.stats.unfilledTooLarge, 1); // 外周20辺
+  assert.equal(result.stats.boundaryEdges, 20);
+  assert.equal(analyzeGeometry(result.positions, result.indices).surfaceArea, 25);
+  agreesWithDiagnostics(result);
+  // 上限以下でも、平らな板の外周は既存の面へ折り重なるため埋めない。
+  const rim = clean(positions, indices, { maxHoleEdges: 20 });
+  assert.equal(rim.stats.filledHoles, 1);
+  assert.equal(rim.stats.unfilledNoTriangulation, 1);
+  assert.equal(clean([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, 2], { maxHoleEdges: 3 }).stats.unfilledNoTriangulation, 1);
+});
+
+test('a non-planar loop closes consistently', () => {
+  const outline = Array.from({ length: 12 }, (_, i) => [2 * Math.cos(i * Math.PI / 6), 2 * Math.sin(i * Math.PI / 6)]);
+  const mesh = tube(outline, 2, (i) => 2 + 0.5 * Math.sin(i * Math.PI / 3));
+  const result = clean(mesh.positions, mesh.indices, { maxHoleEdges: 12, orient: true });
+  assertClosedFill(result, 2, 20);
+  assert.ok(volume(result.positions, result.indices) > 20);
+});
+
+test('loops over the limit are reported and separate holes are handled independently', () => {
+  const square = tube([[0, 0], [1, 0], [1, 1], [0, 1]]);
+  const hexagon = tube(Array.from({ length: 6 }, (_, i) => [9 + Math.cos(i * Math.PI / 3), Math.sin(i * Math.PI / 3)]));
+  const mesh = merge(square, hexagon);
+  const { stats } = clean(mesh.positions, mesh.indices, { maxHoleEdges: 5 });
+  assert.equal(stats.filledHoles, 2);
+  assert.equal(stats.filledTriangles, 4);
+  assert.equal(stats.unfilledLoops, 2);
+  assert.equal(stats.unfilledTooLarge, 2);
+  assert.equal(stats.boundaryEdges, 12);
+  const none = clean(mesh.positions, mesh.indices, { maxHoleEdges: 3 });
+  assert.equal(none.stats.unfilledTooLarge, 4);
+  assert.deepEqual([...none.indices], mesh.indices);
+});
+
+test('branched, non-manifold and inconsistently wound boundaries are left untouched', () => {
+  const full = cube();
+  // 頂点1だけを共有する2面を除くと、境界の輪が頂点1で分岐する。
+  const branched = clean(full.positions, full.indices.filter((_, i) => ![0, 5].includes(Math.floor(i / 3))), { maxHoleEdges: 200 });
+  assert.equal(branched.stats.unfilledBranched, 1);
+  assert.equal(branched.stats.filledTriangles, 0);
+  const fin = clean([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0], [0, 1, 2, 0, 1, 3, 1, 0, 4], { maxHoleEdges: 200 });
+  assert.equal(fin.stats.unfilledNonManifold, 1);
+  assert.equal(fin.stats.unfilledLoops, 1);
+  assert.equal(fin.stats.outputTriangles, 3);
+  const open = flipFaces({ ...full, indices: full.indices.slice(6) }, [2]);
+  const mixed = clean(open.positions, open.indices, { maxHoleEdges: 200 });
+  assert.equal(mixed.stats.unfilledInconsistentWinding, 1);
+  assert.equal(clean(open.positions, open.indices, { maxHoleEdges: 200, orient: true }).stats.filledHoles, 1);
+});
+
+test('a loop at the edge limit is triangulated, and filling cannot exceed the triangle limit', () => {
+  const outline = Array.from({ length: 200 }, (_, i) => [Math.cos(i * Math.PI / 100), Math.sin(i * Math.PI / 100)]);
+  const mesh = tube(outline);
+  assertClosedFill(clean(mesh.positions, mesh.indices, { maxHoleEdges: 200 }), 2, 396);
+  const count = CLEANING_MAX_TRIANGLES / 8;
+  const tubes = new Float32Array(count * 24);
+  const indices = new Uint32Array(count * 24);
+  const square = tube([[0, 0], [1, 0], [1, 1], [0, 1]]);
+  for (let t = 0; t < count; t++) {
+    for (let i = 0; i < 24; i++) {
+      tubes[t * 24 + i] = square.positions[i] + (i % 3 === 0 ? t * 2 : 0);
+      indices[t * 24 + i] = square.indices[i] + t * 8;
+    }
+  }
+  assert.throws(() => cleanMesh(tubes, indices, { ...OPTIONS, maxHoleEdges: 4 }), /穴埋め後/);
 });
 
 const settings = { ...OPTIONS, weldToleranceInProjectUnit: 0, scaleFactor: 1 };
@@ -297,6 +457,22 @@ test('saved records append a cleaned stage and inherit demo or external provenan
   assert.equal(demo.stage.demo, true);
   assert.equal(demo.stage.origin, 'demo');
   assert.equal(recordsFor(undefined).stage.sourceStageId, null);
+});
+
+test('hole filling settings and counts are stored only as flat statistics when enabled', () => {
+  const mesh = cube();
+  const { stats } = clean(mesh.positions, mesh.indices.slice(6), { maxHoleEdges: 4 });
+  const build = (maxHoleEdges) => buildCleanedRecords(
+    { id: 'p', unit: 'mm' }, { asset: { id: 'a', name: 'a.mesh', kind: 'mesh', stageId: null } },
+    { buffer: new ArrayBuffer(8), stats }, { ...settings, maxHoleEdges }, identity,
+  ).stage;
+  const stage = build(4);
+  assert.equal(stage.params.maxHoleEdges, 4);
+  assert.equal(stage.stats.埋めた穴数, 1);
+  assert.equal(stage.stats.穴埋めで追加した面数, 2);
+  assert.equal(stage.stats.埋めなかった境界ループ数, 0);
+  assert.ok(Object.values(stage.stats).every(Number.isFinite));
+  assert.equal('埋めた穴数' in build(0).stats, false);
 });
 
 test('cleaned surfaces resolve to the coordinate frame of their original series', () => {
