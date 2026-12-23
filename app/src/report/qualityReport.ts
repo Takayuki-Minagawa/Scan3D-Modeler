@@ -94,6 +94,12 @@ const PARAM_NAMES: Record<string, [string, string]> = {
   minComponentPercent: ['浮遊成分の下限(最大成分比%)', 'Minimum component size (% of largest)'],
   minComponentTriangles: ['浮遊成分の下限(面数)', 'Minimum component size (faces)'],
   orient: ['面の向きの統一', 'Unify face orientation'],
+  maxHoleEdges: ['穴埋めの最大辺数(0=無効)', 'Hole filling: maximum loop edges (0 = off)'],
+  operation: ['処理', 'Operation'],
+  neighbors: ['外れ値: 近傍点数 k(0=無効)', 'Outliers: neighbours k (0 = off)'],
+  sigma: ['外れ値: σ倍率', 'Outliers: sigma multiplier'],
+  cellSize: ['間引きセル幅(保存座標、0=無効)', 'Thinning cell size (stored coordinates, 0 = off)'],
+  cellSizeInProjectUnit: ['間引きセル幅(指定値)', 'Thinning cell size (as entered)'],
   unit: ['単位', 'Unit'],
 };
 const UNCHECKED_NAMES: Record<string, [string, string]> = {
