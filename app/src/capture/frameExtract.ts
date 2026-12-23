@@ -1,5 +1,6 @@
 import { addAsset, getAsset, getAssetBlob, listAssets, updateAsset } from '../db/assets';
-import { createStage, setStageStatus } from '../db/stages';
+import { uid } from '../db/db';
+import { createStage, getStage, setStageStatus } from '../db/stages';
 import { scoreImageData, thumbDiff, DEFAULT_BLUR_THRESHOLD } from '../jobs/blurClient';
 import { throwIfStopped, type JobContext } from '../jobs/runner';
 import { JobTextError, jobText } from '../jobs/text';
@@ -102,6 +103,39 @@ export async function advanceFrame(
   cp.nextMs = frame.t + frame.stepMs;
 }
 
+/**
+ * 出力先のframes段階を用意する。初回は新規作成、再開時は既存の段階を使う。
+ * 段階IDの記録(checkpoint・ジョブ)を作成より先に済ませ、どこで落ちても
+ * 再開時は同じ段階を使い、中止・失敗時はrunnerがrunningの段階を閉じられるようにする。
+ * 段階にはフレームが追記されていくため、残っている段階は消さずに使い続ける。
+ */
+export async function openFramesStage(
+  ctx: Pick<
+    JobContext<ExtractParams, ExtractCheckpoint>,
+    'job' | 'checkpoint' | 'saveCheckpoint' | 'bindStage'
+  >,
+  stage: { params: Record<string, unknown>; note: string },
+  store: { getStage: typeof getStage; createStage: typeof createStage } = { getStage, createStage },
+): Promise<ExtractCheckpoint> {
+  let cp = ctx.checkpoint;
+  if (!cp) {
+    cp = {
+      stageId: uid(),
+      nextMs: 0,
+      kept: 0,
+      scanned: 0,
+      lastThumb: null,
+      lastBlurThumb: null,
+    };
+    await ctx.saveCheckpoint(cp);
+  }
+  await ctx.bindStage(cp.stageId); // 冪等
+  if (!(await store.getStage(cp.stageId))) {
+    await store.createStage(ctx.job.projectId, 'frames', { ...stage, id: cp.stageId });
+  }
+  return cp;
+}
+
 export async function extractFramesEngine(
   ctx: JobContext<ExtractParams, ExtractCheckpoint>,
 ): Promise<void> {
@@ -121,28 +155,10 @@ export async function extractFramesEngine(
     const durationMs = (await realDurationSec(video)) * 1000;
     if (!(durationMs > 0)) throw new JobTextError(jobText('error.videoDurationUnavailable'));
 
-    // 再開時は既存stage、初回は新規stage(履歴として追加)
-    let cp: ExtractCheckpoint;
-    if (ctx.checkpoint) {
-      cp = ctx.checkpoint;
-    } else {
-      const stage = await createStage(ctx.job.projectId, 'frames', {
-        params: { stepMs, blurThreshold, video: videoAsset.name },
-        note: `動画「${videoAsset.name}」から抽出`,
-      });
-      cp = {
-        stageId: stage.id,
-        nextMs: 0,
-        kept: 0,
-        scanned: 0,
-        lastThumb: null,
-        lastBlurThumb: null,
-      };
-      await ctx.saveCheckpoint(cp);
-    }
-    // ジョブが失敗/中止で終わるときにstageをrunningのまま残さないよう関連付ける
-    // (再開時にも呼ぶ: 冪等)
-    await ctx.bindStage(cp.stageId);
+    const cp = await openFramesStage(ctx, {
+      params: { stepMs, blurThreshold, video: videoAsset.name },
+      note: `動画「${videoAsset.name}」から抽出`,
+    });
 
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
