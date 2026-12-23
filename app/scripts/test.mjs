@@ -10,6 +10,9 @@ const buildDir = path.join(appDir, '.test-build');
 const entry = {
   formats: path.join(appDir, 'src/export/formats.ts'),
   scale: path.join(appDir, 'src/viewer/scale.ts'),
+  scaleBar: path.join(appDir, 'src/viewer/scaleBar.ts'),
+  edgeOverlay: path.join(appDir, 'src/viewer/edgeOverlay.ts'),
+  snapshot: path.join(appDir, 'src/viewer/snapshot.ts'),
   externalGeometry: path.join(appDir, 'src/import/externalGeometry.ts'),
   stl: path.join(appDir, 'src/import/stl.ts'),
   diagnostics: path.join(appDir, 'src/geometry/diagnostics.ts'),
