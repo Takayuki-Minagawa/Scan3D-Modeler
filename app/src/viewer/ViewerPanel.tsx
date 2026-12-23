@@ -1,3 +1,4 @@
+import { scaleSourceForEntry } from '../geometry/coordinateFrame';
 import { useEffect, useRef, useState } from 'react';
 import { updateProjectScaleCalibration } from '../db/projects';
 import { localizeError } from '../errorText';
@@ -19,7 +20,6 @@ import {
   calibrationMatchesSource,
   makeScaleCalibration,
   modelDistance,
-  scaleSourceForAsset,
   scaleSourcesMatch,
   type ScaleCalibrationSource,
 } from './scale';
@@ -80,8 +80,8 @@ export function ViewerPanel(props: {
   const [knownDistance, setKnownDistance] = useState('');
   const [scaleStatus, setScaleStatus] = useState<{ ja: string; en: string } | null>(null);
   const visibleSources: ScaleCalibrationSource[] = [];
-  if (showPoints && cloud) visibleSources.push(scaleSourceForAsset(cloud.asset, cloud.stage));
-  if (showMesh && mesh) visibleSources.push(scaleSourceForAsset(mesh.asset, mesh.stage));
+  if (showPoints && cloud) visibleSources.push(scaleSourceForEntry(cloud));
+  if (showMesh && mesh) visibleSources.push(scaleSourceForEntry(mesh));
   const framesMatch =
     visibleSources.length > 0 &&
     visibleSources.every((source) => scaleSourcesMatch(source, visibleSources[0]));
@@ -229,10 +229,10 @@ export function ViewerPanel(props: {
         view.setVisibility('mesh', visRef.current.mesh);
         const nextSources: ScaleCalibrationSource[] = [];
         if (visRef.current.points && nextCloud) {
-          nextSources.push(scaleSourceForAsset(nextCloud.loaded.asset, nextCloud.loaded.stage));
+          nextSources.push(scaleSourceForEntry(nextCloud.loaded));
         }
         if (visRef.current.mesh && nextMesh) {
-          nextSources.push(scaleSourceForAsset(nextMesh.loaded.asset, nextMesh.loaded.stage));
+          nextSources.push(scaleSourceForEntry(nextMesh.loaded));
         }
         const nextFactor =
           nextSources.length > 0 &&
@@ -725,8 +725,8 @@ export function ViewerPanel(props: {
           <p className="hint" role="status" aria-live="polite">{scaleStatus && tr(scaleStatus.ja, scaleStatus.en)}</p>
           <p className="hint">
             {tr(
-              '校正は表示とPLY/STL出力に適用されます。元の段階データは上書きしません。',
-              'Calibration is applied to display and PLY/STL export. Original stage data is never overwritten.',
+              '校正は表示と形状ファイルの出力に適用されます。元の段階データは上書きしません。',
+              'Calibration is applied to display and geometry file export. Original stage data is never overwritten.',
             )}
           </p>
         </div>

@@ -1,3 +1,4 @@
+import { coordinateStageId } from '../geometry/coordinateFrame';
 import { strToU8, Zip, ZipPassThrough, Unzip, UnzipInflate } from 'fflate';
 import { db, uid, now } from '../db/db';
 import type { AssetMeta, Project, Stage } from '../types';
@@ -547,13 +548,9 @@ async function importProjectEntries(entries: Map<string, Blob>): Promise<Project
     if (hasSourceStage && hasSourceAsset) {
       const sourceAsset = assetById.get(calibration.sourceAssetId as string)!;
       const assetStage = sourceAsset.stageId ? stageById.get(sourceAsset.stageId) : undefined;
-      const coordinateStageId =
-        sourceAsset.kind === 'mesh'
-          ? (assetStage?.sourceStageId ?? assetStage?.id)
-          : assetStage?.id;
       if (
         !['pointcloud', 'mesh'].includes(sourceAsset.kind) ||
-        coordinateStageId !== calibration.sourceStageId
+        coordinateStageId(sourceAsset, assetStage, stageById) !== calibration.sourceStageId
       ) {
         throw new Error('2点校正の参照元と座標系列が一致しません');
       }

@@ -1,3 +1,4 @@
+import { scaleSourceForEntry } from '../geometry/coordinateFrame';
 import { useEffect, useRef, useState } from 'react';
 import { exportGeometryBlob, type GeometryExportMode, type SurfaceExportMode } from '../export/geometryWorkerClient';
 import { exportProjectZip, saveProjectZipDirectly } from '../export/zip';
@@ -6,7 +7,7 @@ import { geometryHistoryLabel, geometryOriginLabel } from '../geometry/labels';
 import { geometryBlob, listGeometryAssets, type GeometryAsset } from '../geometry/repository';
 import { useI18n } from '../i18n';
 import type { Project } from '../types';
-import { calibrationMatchesSource, scaleSourceForAsset } from '../viewer/scale';
+import { calibrationMatchesSource } from '../viewer/scale';
 import { Section } from './common';
 import { downloadBlob, fmtBytes } from './misc';
 
@@ -25,7 +26,7 @@ export function ExportPanel(props: { project: Project; refreshKey: number }) {
   const selected = entries.find((entry) => entry.asset.id === selectedId);
   const calibration = props.project.scaleCalibration;
   const scaleApplies = !calibration || Boolean(selected && calibrationMatchesSource(
-    calibration, scaleSourceForAsset(selected.asset, selected.stage),
+    calibration, scaleSourceForEntry(selected),
   ));
   const contextKey = JSON.stringify([
     props.project.id, props.project.unit, props.refreshKey, selectedId, calibration,

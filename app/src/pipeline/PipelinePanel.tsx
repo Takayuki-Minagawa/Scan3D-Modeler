@@ -119,7 +119,7 @@ export function PipelinePanel(props: { projectId: string }) {
           </div>
           {STAGE_ORDER.map((kind) => {
             const s = latestByKind.get(kind);
-            const notImplemented = kind === 'sparse' || kind === 'cleaned' || kind === 'femShape' || kind === 'mesh';
+            const notImplemented = kind === 'sparse' || kind === 'femShape' || kind === 'mesh';
             return (
               <div key={kind} className="stage-card">
                 <div className="stage-name">{stageLabels[kind]}</div>
