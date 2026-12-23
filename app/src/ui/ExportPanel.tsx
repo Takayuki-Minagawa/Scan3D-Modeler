@@ -1,11 +1,18 @@
 import { scaleSourceForEntry } from '../geometry/coordinateFrame';
 import { useEffect, useRef, useState } from 'react';
+import { BUILD_INFO } from '../buildInfo';
+import { diagnoseImageSet } from '../capture/diagnosis';
+import { listAssets } from '../db/assets';
+import { listStages } from '../db/stages';
 import { exportGeometryBlob, type GeometryExportMode, type SurfaceExportMode } from '../export/geometryWorkerClient';
 import { exportProjectZip, saveProjectZipDirectly } from '../export/zip';
 import { localizeError, type LocalizedError } from '../errorText';
 import { geometryHistoryLabel, geometryOriginLabel } from '../geometry/labels';
+import { createGeometryReport, diagnosticScale } from '../geometry/report';
 import { geometryBlob, listGeometryAssets, type GeometryAsset } from '../geometry/repository';
+import { inspectGeometryBlob } from '../geometry/workerClient';
 import { useI18n } from '../i18n';
+import { createQualityReportHtml, qualityReportFileName, stageChain } from '../report/qualityReport';
 import type { Project } from '../types';
 import { calibrationMatchesSource } from '../viewer/scale';
 import { Section } from './common';
@@ -18,7 +25,7 @@ export function ExportPanel(props: { project: Project; refreshKey: number }) {
   const [entries, setEntries] = useState<GeometryAsset[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [loading, setLoading] = useState(true);
-  const [operation, setOperation] = useState<'geometry' | 'zip' | null>(null);
+  const [operation, setOperation] = useState<'geometry' | 'report' | 'zip' | null>(null);
   const [status, setStatus] = useState<LocalizedError | null>(null);
   const [error, setError] = useState<LocalizedError | null>(null);
   const active = useRef<{ controller?: AbortController } | null>(null);
@@ -128,11 +135,57 @@ export function ExportPanel(props: { project: Project; refreshKey: number }) {
     }
   }
 
-  function cancelGeometry() {
+  /** 校正が別系列でも出力できる。その場合は保存座標で診断し、未適用と明記する。 */
+  async function exportReport() {
+    if (!selected || loading || active.current) return;
+    const { project } = props;
+    const controller = new AbortController();
+    const token = { controller };
+    active.current = token;
+    setOperation('report');
+    setError(null);
+    setStatus({ ja: '形状を診断してレポートを作成中…', en: 'Inspecting geometry and creating the report…' });
+    try {
+      const [source, stages, images] = await Promise.all([
+        geometryBlob(selected),
+        listStages(project.id),
+        listAssets(project.id, ['image', 'frame']),
+      ]);
+      const diagnostics = await inspectGeometryBlob(
+        source, selected.asset.kind, diagnosticScale(project, selected).factor, controller.signal,
+      );
+      if (controller.signal.aborted || !mounted.current) return;
+      const blob = new Blob([createQualityReportHtml({
+        project,
+        report: createGeometryReport(project, selected, diagnostics),
+        chain: stageChain(selected.stage, stages),
+        images: diagnoseImageSet(images),
+        language,
+        build: BUILD_INFO,
+      })], { type: 'text/html;charset=utf-8' });
+      downloadBlob(blob, qualityReportFileName(project.name, selected.asset.name, selected.asset.id));
+      setStatus({
+        ja: `品質確認レポートの出力完了 (${fmtBytes(blob.size)})`,
+        en: `Quality check report export complete (${fmtBytes(blob.size)})`,
+      });
+    } catch (cause) {
+      if (!controller.signal.aborted && mounted.current) {
+        setStatus(null);
+        setError(localizeError(cause));
+      }
+    } finally {
+      if (active.current === token) {
+        active.current = null;
+        if (mounted.current) setOperation(null);
+      }
+    }
+  }
+
+  function cancelOperation(message: LocalizedError) {
     active.current?.controller?.abort();
     active.current = null;
     setOperation(null);
-    setStatus({ ja: '形状の出力を中止しました', en: 'Geometry export canceled' });
+    setStatus(message);
   }
 
   const originLabel = (entry: GeometryAsset) => geometryOriginLabel(entry, tr);
@@ -198,7 +251,7 @@ export function ExportPanel(props: { project: Project; refreshKey: number }) {
               onClick={() => void exportGeometry(mode)}>
               {tr(`${mode.toUpperCase()}を出力`, `Export ${mode.toUpperCase()}`)}
             </button>)}
-            {operation === 'geometry' && <button onClick={cancelGeometry}>{tr('中止', 'Cancel')}</button>}
+            {operation === 'geometry' && <button onClick={() => cancelOperation({ ja: '形状の出力を中止しました', en: 'Geometry export canceled' })}>{tr('中止', 'Cancel')}</button>}
           </div>
           <p className="hint">{tr(
             'PLYは点群またはサーフェスの頂点と面索引を保持します。STL / MSH / VTK / INP / OBJはサーフェス専用です。いずれも数値座標をプロジェクト単位として出力するため、読込先で同じ単位を指定してください。',
@@ -207,6 +260,30 @@ export function ExportPanel(props: { project: Project; refreshKey: number }) {
           <p className="hint">{tr(
             'MSH(Gmsh 2.2)/ VTK / INP(Abaqus・CalculiX)/ OBJは表面の三角形メッシュ(シェル)です。四面体のソリッドFEMメッシュではありません。INPは形状(節点とS3要素)のみのため、解析前に厚さ・材料・シェル断面を定義してください。退化面などは修正せずに出力します。',
             'MSH (Gmsh 2.2), VTK, INP (Abaqus/CalculiX) and OBJ contain a triangular surface (shell) mesh, not a tetrahedral solid FEM mesh. INP contains geometry only (nodes and S3 elements); define thickness, material and shell section before analysis. Degenerate faces and other defects are exported unrepaired.',
+          )}</p>
+        </div>
+        <div>
+          <h3>{tr('品質確認レポート(HTML)', 'Quality check report (HTML)')}</h3>
+          <p className="hint">{tr(
+            '「出力対象（保存履歴）」で選んだ形状を診断し、寸法・面積・水密性の指標・スケール校正・処理履歴・未検査項目を1つのHTMLファイルにまとめます。表示中の言語で作成します。',
+            'Inspects the geometry chosen in “Geometry to export (history)” and puts its dimensions, area, watertightness indicators, scale calibration, history and unchecked items in one HTML file, in the current display language.',
+          )}</p>
+          {selected && <p className="hint">{tr('対象: ', 'Target: ')}{geometryHistoryLabel(selected, tr, language)}</p>}
+          {selected && !scaleApplies && <p className="warn-box">{tr(
+            '保存済みスケールはこの形状の座標系と一致しないため、レポートには適用せず、保存座標の寸法と「未適用」を記載します。',
+            'The saved scale does not match this geometry. The report uses stored coordinates and states that the scale was not applied.',
+          )}</p>}
+          <div className="row wrap">
+            <button disabled={!selected || loading || operation !== null} onClick={() => void exportReport()}>
+              {tr('品質確認レポートを出力', 'Export quality check report')}
+            </button>
+            {operation === 'report' && <button onClick={() => cancelOperation({
+              ja: 'レポートの作成を中止しました', en: 'Report creation canceled',
+            })}>{tr('中止', 'Cancel')}</button>}
+          </div>
+          <p className="hint">{tr(
+            '保存したHTMLを開き、ブラウザの印刷からPDF保存できます。四面体メッシュの品質は未実装のため含みません。',
+            'Open the saved HTML and use the browser’s print function to save it as a PDF. Tetrahedral mesh quality is not implemented and not included.',
           )}</p>
         </div>
       </div>

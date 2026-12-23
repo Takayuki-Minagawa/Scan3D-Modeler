@@ -32,6 +32,7 @@ const entry = {
   videoFrames: path.join(appDir, 'src/db/videoFrames.ts'),
   projectValidation: path.join(appDir, 'src/ui/projectValidation.ts'),
   route: path.join(appDir, 'src/ui/route.ts'),
+  qualityReport: path.join(appDir, 'src/report/qualityReport.ts'),
 };
 
 // Bundle TypeScript with the application's existing compiler. Node 20.19+ can

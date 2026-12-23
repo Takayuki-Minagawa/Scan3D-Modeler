@@ -119,6 +119,7 @@ export function ManualDialog({ open, onClose }: ManualDialogProps) {
                 'Surface cleaning on the same screen welds vertices, removes degenerate, duplicate and floating faces, and unifies face orientation, saving the result as new history. It does not fill holes or resolve self-intersections.',
               )}</li>
               <li>{tr('「出力」からプロジェクトZIPを保存します。形状は保存履歴を選び、点群ならPLY、サーフェスならPLY・STL・MSH・VTK・INP・OBJで保存できます。MSH・VTK・INP・OBJも表面の三角形メッシュ(シェル)で、ソリッドFEMメッシュではありません。INPは厚さ・材料・シェル断面の定義が別途必要です。読込先でもプロジェクトと同じ単位を指定してください。', 'Save a project ZIP from Export. Choose geometry from history: PLY for points, or PLY, STL, MSH, VTK, INP or OBJ for surfaces. MSH, VTK, INP and OBJ are also triangular surface (shell) meshes, not solid FEM meshes; INP still needs thickness, material and a shell section. Select the same project unit in the receiving application.')}</li>
+              <li>{tr('「出力」の「品質確認レポート(HTML)」では、選んだ形状の寸法・校正・検査結果・処理履歴・未検査項目を1つのHTMLに保存できます。ブラウザの印刷からPDFにもできます。', 'Quality check report (HTML) in Export saves the dimensions, calibration, inspection results, history and unchecked items of the chosen geometry as one HTML file, which you can print to PDF from the browser.')}</li>
             </ol>
           </section>
 
