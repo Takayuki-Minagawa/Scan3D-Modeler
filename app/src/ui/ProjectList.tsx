@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createProject, deleteProject, listProjects } from '../db/projects';
+import { duplicateProject } from '../db/duplicateProject';
 import { localizeError } from '../errorText';
 import { stopProjectJobs } from '../jobs/runner';
 import { cleanupStaleZipImports, importProjectZip } from '../export/zip';
@@ -14,6 +15,14 @@ import { AppControls } from './AppControls';
 import { useConfirm } from './ConfirmDialog';
 import { projectValidationMessage } from './ProjectEditForm';
 import { validateProjectInput } from './projectValidation';
+import {
+  filterProjects,
+  PROJECT_SORTS,
+  readProjectSort,
+  saveProjectSort,
+  sortProjects,
+  type ProjectSort,
+} from './projectListFilter';
 
 type LocalizedMessage = { ja: string; en: string };
 
@@ -32,6 +41,14 @@ export function ProjectList(props: { onOpen: (id: string) => void }) {
   const [storageRefreshKey, setStorageRefreshKey] = useState(0);
   const importRef = useRef<HTMLInputElement>(null);
   const reloadSequence = useRef(0);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<ProjectSort>(readProjectSort);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const visibleProjects = useMemo(
+    () => sortProjects(filterProjects(projects, query), sort),
+    [projects, query, sort],
+  );
 
   const [name, setName] = useState('');
   const [objectName, setObjectName] = useState('');
@@ -53,6 +70,12 @@ export function ProjectList(props: { onOpen: (id: string) => void }) {
     knownDimension: tr('対象物上の既知寸法', 'Known dimension on object'),
     twoPoint: tr('2点間の実測寸法を後で入力', 'Enter a measured two-point distance later'),
     later: tr('後で設定', 'Set later'),
+  };
+
+  const sortLabels: Record<ProjectSort, string> = {
+    updated: tr('更新日時の新しい順', 'Recently updated'),
+    name: tr('名称順', 'Name'),
+    created: tr('作成日時の新しい順', 'Recently created'),
   };
 
   async function reload() {
@@ -108,6 +131,32 @@ export function ProjectList(props: { onOpen: (id: string) => void }) {
       });
     } finally {
       if (importRef.current) importRef.current.value = '';
+    }
+  }
+
+  async function duplicate(p: Project) {
+    setDuplicatingId(p.id);
+    setStatus({ ja: `複製中…: ${p.name}`, en: `Duplicating…: ${p.name}` });
+    try {
+      const result = await duplicateProject(p.id);
+      const ja = [`複製しました: ${result.project.name}`];
+      const en = [`Duplicated: ${result.project.name}`];
+      if (result.excludedRunningStages > 0) {
+        ja.push(`未完了の段階${result.excludedRunningStages}件は複製していません。`);
+        en.push(`Unfinished stages not copied: ${result.excludedRunningStages}.`);
+      }
+      if (result.droppedCalibration) {
+        ja.push('校正の参照元を複製できないため、スケール校正は引き継いでいません。');
+        en.push('The scale calibration was not copied because its source could not be copied.');
+      }
+      setStatus({ ja: ja.join(' / '), en: en.join(' / ') });
+      await reload();
+      setStorageRefreshKey((key) => key + 1);
+    } catch (e) {
+      const reason = localizeError(e);
+      setStatus({ ja: `複製失敗: ${reason.ja}`, en: `Duplication failed: ${reason.en}` });
+    } finally {
+      setDuplicatingId(null);
     }
   }
 
@@ -182,7 +231,10 @@ export function ProjectList(props: { onOpen: (id: string) => void }) {
                 className="hidden"
                 onChange={(e) => void handleImport(e.target.files?.[0] ?? null)}
               />
-              <button onClick={() => importRef.current?.click()}>
+              <button
+                onClick={() => importRef.current?.click()}
+                disabled={duplicatingId !== null}
+              >
                 {tr('ZIPインポート', 'Import ZIP')}
               </button>
               <button className="primary" onClick={() => setShowForm((v) => !v)}>
@@ -300,6 +352,67 @@ export function ProjectList(props: { onOpen: (id: string) => void }) {
             </p>
           )}
 
+          {projects.length > 0 && (
+            <div className="project-list-controls">
+              <label className="project-search">
+                {tr('検索(名称・対象物名・メモ)', 'Search (name, object, note)')}
+                <input
+                  ref={searchRef}
+                  type="text"
+                  inputMode="search"
+                  autoComplete="off"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  data-testid="project-search"
+                />
+              </label>
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    searchRef.current?.focus();
+                  }}
+                >
+                  {tr('検索をクリア', 'Clear search')}
+                </button>
+              )}
+              <label>
+                {tr('並べ替え', 'Sort by')}
+                <select
+                  value={sort}
+                  onChange={(e) => {
+                    const next = e.target.value as ProjectSort;
+                    setSort(next);
+                    saveProjectSort(next);
+                  }}
+                  data-testid="project-sort"
+                >
+                  {PROJECT_SORTS.map((value) => (
+                    <option key={value} value={value}>
+                      {sortLabels[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span className="hint" aria-live="polite" data-testid="project-count">
+                {tr(
+                  `${visibleProjects.length} / ${projects.length} 件`,
+                  `${visibleProjects.length} of ${projects.length}`,
+                )}
+              </span>
+            </div>
+          )}
+
+          {projects.length > 0 && visibleProjects.length === 0 && (
+            <p className="hint">
+              {tr(
+                '検索に一致するプロジェクトがありません。',
+                'No projects match your search.',
+              )}
+            </p>
+          )}
+
           {projects.length === 0 && !showForm ? (
             <p className="hint">
               {tr(
@@ -309,7 +422,7 @@ export function ProjectList(props: { onOpen: (id: string) => void }) {
             </p>
           ) : (
             <ul className="project-list">
-              {projects.map((p) => (
+              {visibleProjects.map((p) => (
                 <li key={p.id} className="project-item">
                   <button
                     type="button"
@@ -342,13 +455,30 @@ export function ProjectList(props: { onOpen: (id: string) => void }) {
                           : tr('保存サイズを計算中…', 'Calculating saved size…')}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    className="mini danger"
-                    onClick={() => void remove(p)}
-                  >
-                    {tr('削除', 'Delete')}
-                  </button>
+                  <div className="project-actions">
+                    <button
+                      type="button"
+                      className="mini"
+                      disabled={duplicatingId !== null}
+                      onClick={() => void duplicate(p)}
+                      aria-label={tr(
+                        `プロジェクト「${p.name}」を複製`,
+                        `Duplicate project “${p.name}”`,
+                      )}
+                    >
+                      {duplicatingId === p.id
+                        ? tr('複製中…', 'Duplicating…')
+                        : tr('複製', 'Duplicate')}
+                    </button>
+                    <button
+                      type="button"
+                      className="mini danger"
+                      disabled={duplicatingId !== null}
+                      onClick={() => void remove(p)}
+                    >
+                      {tr('削除', 'Delete')}
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>

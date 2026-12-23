@@ -36,6 +36,8 @@ const entry = {
   projectValidation: path.join(appDir, 'src/ui/projectValidation.ts'),
   route: path.join(appDir, 'src/ui/route.ts'),
   qualityReport: path.join(appDir, 'src/report/qualityReport.ts'),
+  projectListFilter: path.join(appDir, 'src/ui/projectListFilter.ts'),
+  duplicateProject: path.join(appDir, 'src/db/duplicateProject.ts'),
 };
 
 // Bundle TypeScript with the application's existing compiler. Node 20.19+ can

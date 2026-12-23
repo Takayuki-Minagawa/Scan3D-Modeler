@@ -1057,3 +1057,13 @@ label.check {
 .viewer-edge-legend i { display: inline-block; width: 18px; height: 4px; margin-right: 6px; vertical-align: middle; }
 .cleaning-controls input[type='number'] { width: 100%; max-width: 12rem; box-sizing: border-box; }
 .cleaning-controls label.check { display: flex; align-items: center; }
+/* プロジェクト一覧の検索・並べ替えと行内操作。狭い画面では折り返す。 */
+.project-list-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-bottom: 10px; }
+.project-list-controls label { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: 0.85rem; }
+.project-list-controls .project-search { flex: 1 1 14rem; }
+.project-list-controls input, .project-list-controls select { width: 100%; min-width: 0; box-sizing: border-box; }
+.project-list-controls > .hint { margin: 0 0 0 auto; align-self: center; white-space: nowrap; }
+.project-item { flex-wrap: wrap; }
+.project-open { flex-basis: 11rem; overflow-wrap: anywhere; }
+.project-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.project-actions .mini { min-height: 32px; }
