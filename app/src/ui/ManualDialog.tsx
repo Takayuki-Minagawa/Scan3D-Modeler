@@ -104,6 +104,12 @@ export function ManualDialog({ open, onClose }: ManualDialogProps) {
                   'In Viewer, pick two geometry points (or enter coordinates) and their measured distance to calibrate display and geometry export scale.',
                 )}
               </li>
+              <li>
+                {tr(
+                  '「ビューア」では視点の切替、正射影でのスケールバー表示、PNG保存ができ、ワイヤーフレームと、境界辺・非多様体辺の位置も重ねて確認できます。',
+                  'Viewer also offers preset views, a scale bar in orthographic projection, PNG export, and overlays for the wireframe and for boundary and non-manifold edges.',
+                )}
+              </li>
               <li>{tr(
                 '「形状診断」で保存履歴を選ぶと、寸法・面積・退化面・境界辺などを確認し、単位と由来を含むJSONを保存できます。元形状は変更しません。',
                 'In Diagnostics, choose a stored history entry to inspect dimensions, area, degenerate faces and edges, and save a JSON report with units and provenance. Original geometry stays unchanged.',
