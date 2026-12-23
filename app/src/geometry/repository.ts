@@ -1,11 +1,14 @@
 import { getAssetBlob } from '../db/assets';
 import { db } from '../db/db';
 import type { AssetMeta, Stage } from '../types';
+import { coordinateStageId } from './coordinateFrame';
 import { decodeStoredGeometry, type GeometryKind } from './data';
 
 export interface GeometryAsset {
   asset: AssetMeta & { kind: GeometryKind };
   stage?: Stage;
+  /** 段階の連鎖をたどった座標系列。校正の由来照合に使う。 */
+  coordinateStageId?: string;
 }
 
 /** Read metadata together; unfinished results must not replace completed geometry. */
@@ -22,7 +25,11 @@ export async function listGeometryAssets(projectId: string): Promise<GeometryAss
     if (asset.kind !== 'pointcloud' && asset.kind !== 'mesh') return [];
     const stage = asset.stageId ? byId.get(asset.stageId) : undefined;
     if (asset.stageId && stage?.status !== 'ready') return [];
-    return [{ asset: { ...asset, kind: asset.kind }, stage }];
+    return [{
+      asset: { ...asset, kind: asset.kind },
+      stage,
+      coordinateStageId: coordinateStageId(asset, stage, byId),
+    }];
   }).sort((a, b) => a.asset.createdAt - b.asset.createdAt ||
     (a.stage?.seq ?? 0) - (b.stage?.seq ?? 0) || a.asset.id.localeCompare(b.asset.id));
 }

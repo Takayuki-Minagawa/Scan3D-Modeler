@@ -114,6 +114,10 @@ export function ManualDialog({ open, onClose }: ManualDialogProps) {
                 '「形状診断」で保存履歴を選ぶと、寸法・面積・退化面・境界辺などを確認し、単位と由来を含むJSONを保存できます。元形状は変更しません。',
                 'In Diagnostics, choose a stored history entry to inspect dimensions, area, degenerate faces and edges, and save a JSON report with units and provenance. Original geometry stays unchanged.',
               )}</li>
+              <li>{tr(
+                '同じ画面の「サーフェスのクリーニング」で、頂点の溶接、退化面・重複面・浮遊成分の除去、面の向きの統一を行い、結果を新しい履歴として保存できます。穴埋めと自己交差の解消は行いません。',
+                'Surface cleaning on the same screen welds vertices, removes degenerate, duplicate and floating faces, and unifies face orientation, saving the result as new history. It does not fill holes or resolve self-intersections.',
+              )}</li>
               <li>{tr('「出力」からプロジェクトZIPを保存します。形状は保存履歴を選び、点群ならPLY、サーフェスならPLY・STL・MSH・VTK・INP・OBJで保存できます。MSH・VTK・INP・OBJも表面の三角形メッシュ(シェル)で、ソリッドFEMメッシュではありません。INPは厚さ・材料・シェル断面の定義が別途必要です。読込先でもプロジェクトと同じ単位を指定してください。', 'Save a project ZIP from Export. Choose geometry from history: PLY for points, or PLY, STL, MSH, VTK, INP or OBJ for surfaces. MSH, VTK, INP and OBJ are also triangular surface (shell) meshes, not solid FEM meshes; INP still needs thickness, material and a shell section. Select the same project unit in the receiving application.')}</li>
             </ol>
           </section>

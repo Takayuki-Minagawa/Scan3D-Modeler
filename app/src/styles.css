@@ -1055,3 +1055,5 @@ label.check {
 .viewer-scale-bar > div { height: 8px; box-sizing: border-box; border: 2px solid currentColor; border-top: 0; }
 .viewer-edge-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 0.83rem; }
 .viewer-edge-legend i { display: inline-block; width: 18px; height: 4px; margin-right: 6px; vertical-align: middle; }
+.cleaning-controls input[type='number'] { width: 100%; max-width: 12rem; box-sizing: border-box; }
+.cleaning-controls label.check { display: flex; align-items: center; }

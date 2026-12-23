@@ -9,6 +9,7 @@ export function geometryOriginLabel(entry: GeometryAsset, tr: Translate): string
 }
 
 export function geometryKindLabel(entry: GeometryAsset, tr: Translate): string {
+  if (entry.stage?.kind === 'cleaned') return tr('クリーニング済みサーフェス', 'Cleaned surface');
   return entry.asset.kind === 'mesh' ? tr('サーフェス', 'Surface') : tr('点群', 'Point cloud');
 }
 
