@@ -1,6 +1,6 @@
 import type { Language, Translate } from '../i18n';
 import { fmtDateTime } from '../ui/misc';
-import { isFilteredPointCloudStage } from './coordinateFrame';
+import { isFilteredPointCloudStage, isPlaneCutStage } from './coordinateFrame';
 import type { GeometryAsset } from './repository';
 
 export function geometryOriginLabel(entry: GeometryAsset, tr: Translate): string {
@@ -10,6 +10,8 @@ export function geometryOriginLabel(entry: GeometryAsset, tr: Translate): string
 }
 
 export function geometryKindLabel(entry: GeometryAsset, tr: Translate): string {
+  if (isPlaneCutStage(entry.stage)) return entry.asset.kind === 'mesh'
+    ? tr('切断済みサーフェス', 'Cut surface') : tr('切断済み点群', 'Cut point cloud');
   if (entry.stage?.kind === 'cleaned') return tr('クリーニング済みサーフェス', 'Cleaned surface');
   if (isFilteredPointCloudStage(entry.stage)) return tr('フィルタ済み点群', 'Filtered point cloud');
   return entry.asset.kind === 'mesh' ? tr('サーフェス', 'Surface') : tr('点群', 'Point cloud');

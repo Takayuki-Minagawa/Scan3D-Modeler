@@ -182,7 +182,7 @@ export function cleanMesh(
   };
 }
 
-function weldExact(positions: Float32Array): { representative: Uint32Array; count: number } {
+export function weldExact(positions: Float32Array): { representative: Uint32Array; count: number } {
   const representative = new Uint32Array(positions.length / 3);
   const first = new Map<string, number>();
   for (let vertex = 0; vertex < representative.length; vertex++) {
@@ -252,7 +252,7 @@ function weldNear(positions: Float32Array, tolerance: number): { representative:
 }
 
 /** 診断と同じ式。閾値を設けず、面積が厳密に0の面だけを退化とする。 */
-function hasZeroArea(positions: Float32Array, va: number, vb: number, vc: number): boolean {
+export function hasZeroArea(positions: Float32Array, va: number, vb: number, vc: number): boolean {
   const a = va * 3;
   const b = vb * 3;
   const c = vc * 3;

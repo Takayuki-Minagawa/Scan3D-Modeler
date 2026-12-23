@@ -1067,3 +1067,5 @@ label.check {
 .project-open { flex-basis: 11rem; overflow-wrap: anywhere; }
 .project-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
 .project-actions .mini { min-height: 32px; }
+.viewer-clip { margin-bottom: 8px; }
+.viewer-clip input[type='range'] { flex: 1 1 12rem; min-width: 0; max-width: 24rem; }

@@ -1,4 +1,6 @@
-import { isFilteredPointCloudStage, POINT_FILTER_OPERATION } from '../geometry/coordinateFrame';
+import {
+  isFilteredPointCloudStage, isPlaneCutStage, PLANE_CUT_OPERATION, POINT_FILTER_OPERATION,
+} from '../geometry/coordinateFrame';
 import type { diagnoseImageSet } from '../capture/diagnosis';
 import type { GeometryReport } from '../geometry/report';
 import type { Language } from '../i18n';
@@ -104,7 +106,19 @@ const PARAM_NAMES: Record<string, [string, string]> = {
   sigma: ['外れ値: σ倍率', 'Outliers: sigma multiplier'],
   cellSize: ['間引きセル幅(保存座標、0=無効)', 'Thinning cell size (stored coordinates, 0 = off)'],
   cellSizeInProjectUnit: ['間引きセル幅(指定値)', 'Thinning cell size (as entered)'],
+  axis: ['切断平面の軸', 'Cutting plane axis'],
+  keepSide: ['残した側', 'Kept side'],
+  position: ['切断位置(保存座標)', 'Cut position (stored coordinates)'],
+  positionInProjectUnit: ['切断位置(指定値)', 'Cut position (as entered)'],
+  planeNormal: ['切断平面の法線 n(n・p ≥ d を残す)', 'Cutting plane normal n (keeps n·p ≥ d)'],
+  planeOffset: ['切断平面の距離 d(保存座標)', 'Cutting plane offset d (stored coordinates)'],
   unit: ['単位', 'Unit'],
+};
+const PARAM_VALUES: Record<string, [string, string]> = {
+  [POINT_FILTER_OPERATION]: ['点群フィルタ', 'Point-cloud filter'],
+  [PLANE_CUT_OPERATION]: ['切断平面による削除', 'Plane cut'],
+  greater: ['位置以上', 'At or above the position'],
+  less: ['位置以下', 'At or below the position'],
 };
 const UNCHECKED_NAMES: Record<string, [string, string]> = {
   'self-intersections': ['自己交差', 'Self-intersections'],
@@ -180,7 +194,10 @@ export function createQualityReportHtml(input: QualityReportInput): string {
 
   const target = chain.stages.at(-1);
   const stageName = (stage: Stage) => isFilteredPointCloudStage(stage)
-    ? tr('フィルタ済み点群', 'Filtered point cloud') : name(STAGE_NAMES, stage.kind);
+    ? tr('フィルタ済み点群', 'Filtered point cloud')
+    : isPlaneCutStage(stage)
+      ? stage.kind === 'dense' ? tr('切断済み点群', 'Cut point cloud') : tr('切断済みサーフェス', 'Cut surface')
+      : name(STAGE_NAMES, stage.kind);
   const kindLabel = target ? `${stageName(target)} #${target.seq}`
     : report.source.kind === 'mesh' ? tr('サーフェス', 'Surface') : tr('点群', 'Point cloud');
   const title = tr('品質確認レポート', 'Quality check report');
@@ -223,8 +240,7 @@ export function createQualityReportHtml(input: QualityReportInput): string {
     [...values].map(([label, n]) => `${label}: ${count(n)}`).join(' / ') || tr('記録なし', 'Not recorded');
   const paramText = (value: unknown): string => typeof value === 'number' ? number(value)
     : typeof value === 'boolean' ? (value ? tr('する', 'Yes') : tr('しない', 'No'))
-      : value === POINT_FILTER_OPERATION ? tr('点群フィルタ', 'Point-cloud filter')
-        : typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+      : typeof value === 'string' ? name(PARAM_VALUES, value) : JSON.stringify(value) ?? '';
 
   const historyRow = (stage: Stage) => html`<tr>
 <td>${stageName(stage)} #${stage.seq}</td>
