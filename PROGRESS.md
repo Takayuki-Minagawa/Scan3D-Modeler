@@ -353,11 +353,11 @@ Web、GitHubの一次資料と現在のコードを照合し、画像セット�
 ### PR #9 レビューとマージ(2026-12-24)
 
 - [PR #9](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/pull/9)を別のOpusサブエージェント2体がレビュー。マージ阻害なし。切断は約17.7万回の乱数検査で欠陥の増加0、ID付け替えは旧実装との一致をZIP 4,000件・複製2万件で確認。指摘に従い、切断プレビューで校正系列の異なる形状を同時表示したときの案内と、校正倍率が変わったときの位置リセットを反映し、mainへマージ(`88a847c`)。作業ブランチとworktreeは削除済み。
-- **未実施:** レビュー担当は実ブラウザでの確認をしていない。レビュー後の切断プレビュー修正2点は型検査・テスト・ビルドのみで、ブラウザでの再確認はしていない。
+- **レビュー後修正のブラウザ確認(マージ・公開後、main `03dcfb4`、localhost:5173):** 切断プレビューの位置を10mmにしてワイヤーフレーム・正射影・計測モードを切り替えても10のまま、2点校正(60→150mm、×2.5)を保存すると既定の中央(74.99981、範囲 -0.15〜150.15)へ戻ることを確認。点群 #1 とサーフェス #2(別のデモ生成)を同時表示すると座標系列が異なる旨の案内が出て、同系列・単独表示では出ないことを確認。レビュー担当自身は実ブラウザでの確認をしていない。
 
 ### GitHub Pages再公開(2026-12-24)
 
 - マージ後のmain(`88a847c`、未コミット変更なし)で `npm ci` → `npm test`(157テスト成功)→ `npm run build` を通し、`app/dist` 20ファイルを生成。`vite preview`(localhost:4173)で、Service Worker登録1件、分離実行有効、クリーニング・点群フィルタ・切断の各Workerの保存、ビューアと辺表示Workerの読込、コンソールエラー0件を確認。
 - `gh-pages` を別worktreeに取り出し、`app/dist` をルートへ配置(`.nojekyll` 維持)。公開コミット `2291ba8ff477d87c8b7b4adc9138816e0a16cde6`(直前は `eca277f`、戻す場合はこれを再公開)。Pagesビルドのためだけに Actions を一時有効化し、[pages build and deployment #51457593183](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/actions/runs/51457593183) の成功後に再び無効化(`enabled: false` を確認)。開発用workflowは追加していない。
 - 公開URLの21配信ファイル(`.nojekyll` 含む)すべてがHTTP 200を返し、SHA-256がローカル `app/dist` と一致。一時プロファイルのheadless Chromeで、ヘッダー「版 88a847c · 2026/12/24 07:50」、Service Worker登録(activated)、再読込後の「WASM並列: 有効」(crossOriginIsolated)、コンソールエラー0件を確認。内蔵ブラウザでは公開版でデモ生成→クリーニング保存→切断保存(各Worker)が成功。
-- **注意:** アプリ内蔵ブラウザ(Claudeデスクトップ)では、公開版のService Worker登録だけが「An unknown error occurred when fetching the script」で失敗し「WASM並列: 準備失敗」と表示された(同じファイルのfetchは200、headless Chromeでは登録成功)。内蔵ブラウザ側の制約とみているが原因は未特定。利用者の通常のChrome・Edge・Safari・スマホでの公開版確認は未実施。
+- **注意:** アプリ内蔵ブラウザ(Claudeデスクトップ)では、公開版のService Worker登録だけが「An unknown error occurred when fetching the script」で失敗し「WASM並列: 準備失敗」と表示された(同じファイルのfetchは200、headless Chromeでは登録成功)。今回の公開で `coi-serviceworker.js` が変わったのは生成されるビルドIDとプリキャッシュ一覧だけで、処理は前回と同じ。前回(2026-10-15)は同じ内蔵ブラウザで登録できていたため、原因は未特定。旧版(`7bf78e4`)のService Workerが入った状態からの更新も未確認。利用者の通常のChrome・Edge・Safari・スマホでの公開版確認は未実施。
