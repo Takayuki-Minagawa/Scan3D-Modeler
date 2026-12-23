@@ -1,3 +1,4 @@
+import { isFilteredPointCloudStage, POINT_FILTER_OPERATION } from '../geometry/coordinateFrame';
 import type { diagnoseImageSet } from '../capture/diagnosis';
 import type { GeometryReport } from '../geometry/report';
 import type { Language } from '../i18n';
@@ -96,6 +97,9 @@ const PARAM_NAMES: Record<string, [string, string]> = {
   orient: ['面の向きの統一', 'Unify face orientation'],
   maxHoleEdges: ['穴埋めの最大辺数(0=無効)', 'Hole filling: maximum loop edges (0 = off)'],
   operation: ['処理', 'Operation'],
+  chunks: ['デモ生成の分割数', 'Demo generation chunks'],
+  pointsPerChunk: ['分割あたりの点数', 'Points per chunk'],
+  seed: ['デモ生成の乱数シード', 'Demo random seed'],
   neighbors: ['外れ値: 近傍点数 k(0=無効)', 'Outliers: neighbours k (0 = off)'],
   sigma: ['外れ値: σ倍率', 'Outliers: sigma multiplier'],
   cellSize: ['間引きセル幅(保存座標、0=無効)', 'Thinning cell size (stored coordinates, 0 = off)'],
@@ -175,7 +179,9 @@ export function createQualityReportHtml(input: QualityReportInput): string {
           : tr('保存データ(由来の記録なし)', 'Stored data (origin not recorded)');
 
   const target = chain.stages.at(-1);
-  const kindLabel = target ? `${name(STAGE_NAMES, target.kind)} #${target.seq}`
+  const stageName = (stage: Stage) => isFilteredPointCloudStage(stage)
+    ? tr('フィルタ済み点群', 'Filtered point cloud') : name(STAGE_NAMES, stage.kind);
+  const kindLabel = target ? `${stageName(target)} #${target.seq}`
     : report.source.kind === 'mesh' ? tr('サーフェス', 'Surface') : tr('点群', 'Point cloud');
   const title = tr('品質確認レポート', 'Quality check report');
 
@@ -217,10 +223,11 @@ export function createQualityReportHtml(input: QualityReportInput): string {
     [...values].map(([label, n]) => `${label}: ${count(n)}`).join(' / ') || tr('記録なし', 'Not recorded');
   const paramText = (value: unknown): string => typeof value === 'number' ? number(value)
     : typeof value === 'boolean' ? (value ? tr('する', 'Yes') : tr('しない', 'No'))
-      : typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+      : value === POINT_FILTER_OPERATION ? tr('点群フィルタ', 'Point-cloud filter')
+        : typeof value === 'string' ? value : JSON.stringify(value) ?? '';
 
   const historyRow = (stage: Stage) => html`<tr>
-<td>${name(STAGE_NAMES, stage.kind)} #${stage.seq}</td>
+<td>${stageName(stage)} #${stage.seq}</td>
 <td>${origin(stage.origin, stage.demo)}${stage.sourceFileName ? html`<br>${stage.sourceFileName}` : ''}${
   stage.inputUnit ? html`<br>${tr('入力単位', 'Input unit')}: ${stage.inputUnit}` : ''}</td>
 <td>${when(stage.createdAt)}</td>

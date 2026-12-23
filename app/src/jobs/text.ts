@@ -236,9 +236,9 @@ export function formatStageStats(
   };
   return Object.entries(stats)
     .map(([key, value]) => {
-      const label = labels[key]?.[language === 'ja' ? 0 : 1] ?? key;
+      const label = Object.hasOwn(labels, key) ? labels[key][language === 'ja' ? 0 : 1] : key;
       const renderedValue =
-        typeof value === 'string' && failedNotes[value]
+        typeof value === 'string' && Object.hasOwn(failedNotes, value)
           ? failedNotes[value][language === 'ja' ? 0 : 1]
           : value;
       return `${label}: ${renderedValue}`;

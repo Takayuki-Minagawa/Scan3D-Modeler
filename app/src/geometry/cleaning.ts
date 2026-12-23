@@ -132,7 +132,10 @@ export function cleanMesh(
   if (orient) orientFaces(positions, faces);
   let holes = emptyHoleFillStats();
   if (maxHoleEdges > 0) {
-    const filled = fillHoles(positions, faces, groupEdges(faces, positions.length / 3), maxHoleEdges);
+    const filled = fillHoles(
+      positions, faces, groupEdges(faces, positions.length / 3), maxHoleEdges,
+      { maxTriangles: CLEANING_MAX_TRIANGLES, message: CLEANING_ERRORS.filledLimit },
+    );
     faces = filled.faces;
     holes = filled.stats;
     if (faces.length / 3 > CLEANING_MAX_TRIANGLES) throw new Error(CLEANING_ERRORS.filledLimit);

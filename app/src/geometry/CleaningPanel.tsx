@@ -127,7 +127,7 @@ export function CleaningPanel(props: {
       <div className="row wrap diagnostics-controls cleaning-controls">
         <label>
           {tr('対象サーフェス（保存履歴）', 'Surface to clean (history)')}
-          <select value={selected?.asset.id ?? ''} disabled={busy || props.loading || meshes.length === 0} onChange={(event) => setSelectedId(event.target.value)}>
+          <select value={selected?.asset.id ?? ''} disabled={busy || props.loading || meshes.length === 0} onChange={(event) => { setSelectedId(event.target.value); setError(null); setCanceled(false); }}>
             {meshes.length === 0 && <option value="">{props.loading ? tr('読み込み中…', 'Loading…') : tr('サーフェスなし', 'No surface')}</option>}
             {[...meshes].reverse().map((entry) => (
               <option key={entry.asset.id} value={entry.asset.id}>{geometryHistoryLabel(entry, tr, language)}</option>

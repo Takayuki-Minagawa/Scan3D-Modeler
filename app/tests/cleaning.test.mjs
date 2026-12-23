@@ -427,6 +427,51 @@ test('a loop at the edge limit is triangulated, and filling cannot exceed the tr
   assert.throws(() => cleanMesh(tubes, indices, { ...OPTIONS, maxHoleEdges: 4 }), /穴埋め後/);
 });
 
+test('filling random holes in coarse tori never adds non-manifold, misoriented or degenerate faces', () => {
+  // 粗いトーラスでは、穴の対角線が既存の辺と重なりやすい(対角線ガードの回帰検査)。
+  let seed = 20261224;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+  let filledHoles = 0;
+  for (let trial = 0; trial < 3000; trial++) {
+    const major = 3 + Math.floor(random() * 6);
+    const minor = 3 + Math.floor(random() * 6);
+    const positions = [];
+    for (let i = 0; i < major; i++) {
+      for (let j = 0; j < minor; j++) {
+        const u = (i / major) * 2 * Math.PI;
+        const v = (j / minor) * 2 * Math.PI;
+        positions.push((3 + Math.cos(v)) * Math.cos(u), (3 + Math.cos(v)) * Math.sin(u), Math.sin(v));
+      }
+    }
+    const indices = [];
+    const at = (i, j) => (i % major) * minor + (j % minor);
+    for (let i = 0; i < major; i++) {
+      for (let j = 0; j < minor; j++) {
+        indices.push(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i, j + 1));
+      }
+    }
+    const removeRate = 0.05 + random() * 0.3;
+    const kept = [];
+    for (let face = 0; face < indices.length / 3; face++) {
+      if (random() >= removeRate) kept.push(...indices.slice(face * 3, face * 3 + 3));
+    }
+    if (kept.length === 0) continue;
+    const before = clean(positions, kept);
+    const after = clean(positions, kept, { maxHoleEdges: 200 });
+    const diagnostics = analyzeGeometry(after.positions, after.indices);
+    assert.ok(after.stats.nonManifoldEdges <= before.stats.nonManifoldEdges, `trial ${trial}`);
+    assert.ok(after.stats.inconsistentWindingEdges <= before.stats.inconsistentWindingEdges, `trial ${trial}`);
+    assert.equal(diagnostics.topology.nonManifoldEdges, after.stats.nonManifoldEdges, `trial ${trial}`);
+    assert.equal(diagnostics.degenerateTriangles, 0, `trial ${trial}`);
+    assert.equal(diagnostics.topology.duplicateTriangles ?? 0, 0, `trial ${trial}`);
+    filledHoles += after.stats.filledHoles;
+  }
+  assert.ok(filledHoles > 100, 'the sweep must actually fill holes');
+});
+
 const settings = { ...OPTIONS, weldToleranceInProjectUnit: 0, scaleFactor: 1 };
 const identity = { stageId: 'c1', assetId: 'ca', seq: 3, createdAt: 5 };
 function recordsFor(stage) {

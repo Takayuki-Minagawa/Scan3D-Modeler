@@ -44,6 +44,7 @@ export function nextCorner(halfEdge: number): number {
  */
 export function fillHoles(
   positions: Float32Array, faces: Uint32Array, edges: EdgeGroups, maxEdges: number,
+  limit?: { maxTriangles: number; message: string },
 ): { faces: Uint32Array; stats: HoleFillStats } {
   const stats = emptyHoleFillStats();
   const { halfEdges, starts } = edges;
@@ -117,6 +118,14 @@ export function fillHoles(
     if (parent[a] < 0 || parent[b] < 0) continue;
     const root = find(a);
     if (root === find(b)) candidates.get(root)?.add(edgeKey(a, b));
+  }
+
+  // n辺のループは n-2 面で埋まる。重い三角形化の前に、上限を超えることが確実な場合だけ止める
+  // (三角形化できない穴も数えるため、やや厳しめの判定になる)。
+  if (limit) {
+    let total = faces.length / 3;
+    for (const root of candidates.keys()) total += loops.get(root)!.size - 2;
+    if (total > limit.maxTriangles) throw new Error(limit.message);
   }
 
   const added: number[] = [];

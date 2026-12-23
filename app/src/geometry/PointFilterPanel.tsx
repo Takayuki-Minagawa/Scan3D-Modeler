@@ -108,7 +108,7 @@ export function PointFilterPanel(props: {
       <div className="row wrap diagnostics-controls cleaning-controls">
         <label>
           {tr('対象点群（保存履歴）', 'Point cloud to filter (history)')}
-          <select value={selected?.asset.id ?? ''} disabled={busy || props.loading || clouds.length === 0} onChange={(event) => setSelectedId(event.target.value)}>
+          <select value={selected?.asset.id ?? ''} disabled={busy || props.loading || clouds.length === 0} onChange={(event) => { setSelectedId(event.target.value); setError(null); setCanceled(false); }}>
             {clouds.length === 0 && <option value="">{props.loading ? tr('読み込み中…', 'Loading…') : tr('点群なし', 'No point cloud')}</option>}
             {[...clouds].reverse().map((entry) => (
               <option key={entry.asset.id} value={entry.asset.id}>{geometryHistoryLabel(entry, tr, language)}</option>

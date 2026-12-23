@@ -121,7 +121,8 @@ export function ProjectList(props: { onOpen: (id: string) => void }) {
     try {
       const p = await importProjectZip(file);
       setStatus({ ja: `インポートしました: ${p.name}`, en: `Imported: ${p.name}` });
-      await reload();
+      // 保存は完了している。一覧の再取得だけが失敗しても「失敗」と表示しない(再試行による二重作成を防ぐ)。
+      await reload().catch(() => undefined);
       setStorageRefreshKey((key) => key + 1);
     } catch (e) {
       const reason = localizeError(e);
@@ -150,7 +151,8 @@ export function ProjectList(props: { onOpen: (id: string) => void }) {
         en.push('The scale calibration was not copied because its source could not be copied.');
       }
       setStatus({ ja: ja.join(' / '), en: en.join(' / ') });
-      await reload();
+      // 保存は完了している。一覧の再取得だけが失敗しても「失敗」と表示しない(再試行による二重作成を防ぐ)。
+      await reload().catch(() => undefined);
       setStorageRefreshKey((key) => key + 1);
     } catch (e) {
       const reason = localizeError(e);
