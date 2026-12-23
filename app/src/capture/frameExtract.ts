@@ -136,6 +136,68 @@ export async function openFramesStage(
   return cp;
 }
 
+/** 抽出ループが使う動画・保存先。DOMとDBをここに閉じ込め、ループをNodeでも検査できるようにする。 */
+export interface FrameIo {
+  durationMs: number;
+  /** 保存済みフレームの一覧(再開時の照合用) */
+  listFrames: () => Promise<AssetMeta[]>;
+  /** 時刻t(ms)のコマを取り出して採点する。続く save() はこのコマを保存する */
+  grab: (t: number) => Promise<{ score: number; thumb: Float32Array }>;
+  save: (frame: FrameRecord) => Promise<void>;
+}
+
+/** 保存するフレームのうち、再開時の照合(unrecordedFrames)と採否に関わる項目。 */
+export interface FrameRecord {
+  stageId: string;
+  kind: 'frame';
+  name: string;
+  excluded: boolean;
+  quality: { blur: number; sharp: boolean };
+  meta: { timeMs: number };
+}
+
+/** cp の続きから動画の末尾まで抽出し、cp を進める。 */
+export async function extractFrames(
+  ctx: Pick<
+    JobContext<ExtractParams, ExtractCheckpoint>,
+    'params' | 'checkpoint' | 'signal' | 'saveCheckpoint' | 'report'
+  >,
+  cp: ExtractCheckpoint,
+  io: FrameIo,
+): Promise<void> {
+  const { stepMs, blurThreshold } = ctx.params;
+  const { durationMs } = io;
+  // フレーム保存とチェックポイント保存は別transactionのため、その間に落ちると
+  // 「保存済みだが未記録」のフレームが残る。再開時に照合して二重保存を防ぐ
+  const savedFrames = ctx.checkpoint
+    ? unrecordedFrames(cp, await io.listFrames())
+    : new Map<number, AssetMeta>();
+
+  for (let t = cp.nextMs; t <= durationMs; t += stepMs) {
+    throwIfStopped(ctx.signal);
+    const { score, thumb } = await io.grab(t);
+    const sharp = score >= blurThreshold;
+    await advanceFrame(cp, { t, stepMs, sharp, thumb }, savedFrames.get(Math.round(t)), () =>
+      io.save({
+        stageId: cp.stageId,
+        kind: 'frame',
+        name: `frame_${String(Math.round(t)).padStart(7, '0')}ms.jpg`,
+        excluded: !sharp,
+        quality: { blur: Math.round(score), sharp },
+        meta: { timeMs: Math.round(t) },
+      }),
+    );
+    await ctx.saveCheckpoint(cp);
+    ctx.report(
+      Math.min(0.999, t / durationMs),
+      jobText('message.frameProgress', { kept: cp.kept, scanned: cp.scanned }),
+    );
+  }
+  // 停止契約: 最終フレーム保存中に届いた停止要求もready確定前に観測する
+  // (checkpointは全コマ処理済みのため、再開時はループを飛ばして確定だけ行う)
+  throwIfStopped(ctx.signal);
+}
+
 export async function extractFramesEngine(
   ctx: JobContext<ExtractParams, ExtractCheckpoint>,
 ): Promise<void> {
@@ -166,52 +228,35 @@ export async function extractFramesEngine(
     const c2d = canvas.getContext('2d');
     if (!c2d) throw new JobTextError(jobText('error.canvasUnavailable'));
 
-    // フレーム保存とチェックポイント保存は別transactionのため、その間に落ちると
-    // 「保存済みだが未記録」のフレームが残る。再開時に照合して二重保存を防ぐ
-    const savedFrames = ctx.checkpoint
-      ? unrecordedFrames(cp, await listAssets(ctx.job.projectId, ['frame']))
-      : new Map<number, AssetMeta>();
-
-    for (let t = cp.nextMs; t <= durationMs; t += stepMs) {
-      throwIfStopped(ctx.signal);
-      await seek(video, t / 1000);
-      c2d.drawImage(video, 0, 0);
-      const { score, thumb } = await scoreImageData(bitmapToImageData(video));
-      const sharp = score >= blurThreshold;
-
-      await advanceFrame(cp, { t, stepMs, sharp, thumb }, savedFrames.get(Math.round(t)), async () => {
+    await extractFrames(ctx, cp, {
+      durationMs,
+      listFrames: () => listAssets(ctx.job.projectId, ['frame']),
+      grab: async (t) => {
+        await seek(video, t / 1000);
+        c2d.drawImage(video, 0, 0);
+        return scoreImageData(bitmapToImageData(video));
+      },
+      save: async (frame) => {
         const [frameBlob, thumbnail] = await Promise.all([
           canvasToBlob(canvas, 'image/jpeg', 0.85),
           createThumbnailFromSource(canvas),
         ]);
         await addAsset({
+          ...frame,
           projectId: ctx.job.projectId,
-          stageId: cp.stageId,
-          kind: 'frame',
           sourceAssetId: videoAssetId,
-          name: `frame_${String(Math.round(t)).padStart(7, '0')}ms.jpg`,
           blob: frameBlob,
-          excluded: !sharp,
-          quality: { blur: Math.round(score), sharp },
           thumbnail,
           image: { widthPx: canvas.width, heightPx: canvas.height },
           meta: {
-            timeMs: Math.round(t),
+            ...frame.meta,
             video: videoAsset.name,
             width: canvas.width,
             height: canvas.height,
           },
         });
-      });
-      await ctx.saveCheckpoint(cp);
-      ctx.report(
-        Math.min(0.999, t / durationMs),
-        jobText('message.frameProgress', { kept: cp.kept, scanned: cp.scanned }),
-      );
-    }
-    // 停止契約: 最終フレーム保存中に届いた停止要求もready確定前に観測する
-    // (checkpointは全コマ処理済みのため、再開時はループを飛ばして確定だけ行う)
-    throwIfStopped(ctx.signal);
+      },
+    });
     await setStageStatus(cp.stageId, 'ready', { 採用枚数: cp.kept, 検査コマ数: cp.scanned });
     ctx.notifyDataChanged();
   } finally {
