@@ -100,15 +100,15 @@ export function ManualDialog({ open, onClose }: ManualDialogProps) {
               </li>
               <li>
                 {tr(
-                  '「ビューア」で形状上の2点（または座標）と実測距離を指定すると、表示とPLY/STL出力のスケールを校正できます。',
-                  'In Viewer, pick two geometry points (or enter coordinates) and their measured distance to calibrate display and PLY/STL export scale.',
+                  '「ビューア」で形状上の2点（または座標）と実測距離を指定すると、表示と形状出力のスケールを校正できます。',
+                  'In Viewer, pick two geometry points (or enter coordinates) and their measured distance to calibrate display and geometry export scale.',
                 )}
               </li>
               <li>{tr(
                 '「形状診断」で保存履歴を選ぶと、寸法・面積・退化面・境界辺などを確認し、単位と由来を含むJSONを保存できます。元形状は変更しません。',
                 'In Diagnostics, choose a stored history entry to inspect dimensions, area, degenerate faces and edges, and save a JSON report with units and provenance. Original geometry stays unchanged.',
               )}</li>
-              <li>{tr('「出力」からプロジェクトZIPを保存します。形状は保存履歴を選び、点群ならPLY、サーフェスならPLYまたはSTLで保存できます。読込先でもプロジェクトと同じ単位を指定してください。', 'Save a project ZIP from Export. Choose geometry from history: PLY for points, or PLY/STL for surfaces. Select the same project unit in the receiving application.')}</li>
+              <li>{tr('「出力」からプロジェクトZIPを保存します。形状は保存履歴を選び、点群ならPLY、サーフェスならPLY・STL・MSH・VTK・INP・OBJで保存できます。MSH・VTK・INP・OBJも表面の三角形メッシュ(シェル)で、ソリッドFEMメッシュではありません。INPは厚さ・材料・シェル断面の定義が別途必要です。読込先でもプロジェクトと同じ単位を指定してください。', 'Save a project ZIP from Export. Choose geometry from history: PLY for points, or PLY, STL, MSH, VTK, INP or OBJ for surfaces. MSH, VTK, INP and OBJ are also triangular surface (shell) meshes, not solid FEM meshes; INP still needs thickness, material and a shell section. Select the same project unit in the receiving application.')}</li>
             </ol>
           </section>
 

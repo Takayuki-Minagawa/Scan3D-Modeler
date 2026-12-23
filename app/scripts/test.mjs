@@ -9,6 +9,7 @@ const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const buildDir = path.join(appDir, '.test-build');
 const entry = {
   formats: path.join(appDir, 'src/export/formats.ts'),
+  solverFormats: path.join(appDir, 'src/export/solverFormats.ts'),
   scale: path.join(appDir, 'src/viewer/scale.ts'),
   externalGeometry: path.join(appDir, 'src/import/externalGeometry.ts'),
   stl: path.join(appDir, 'src/import/stl.ts'),

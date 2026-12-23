@@ -90,7 +90,9 @@ test('export worker rejects unsupported modes, corrupt stored geometry and inval
   const valid = { blob: new Blob([encodeMeshBinary(positions, indices)]), kind: 'mesh', mode: 'ply', factor: 1 };
   for (const request of [
     { ...valid, kind: 'pointcloud', mode: 'stl' },
+    ...['msh', 'vtk', 'inp', 'obj'].map((mode) => ({ ...valid, kind: 'pointcloud', mode })),
     { ...valid, kind: 'unknown' },
+    { ...valid, mode: 'constructor' },
     { ...valid, mode: 'unknown' },
   ]) {
     assert.match((await runWorker(request)).error, /組み合わせ/);

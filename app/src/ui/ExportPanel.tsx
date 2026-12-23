@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { exportGeometryBlob } from '../export/geometryWorkerClient';
+import { exportGeometryBlob, type GeometryExportMode, type SurfaceExportMode } from '../export/geometryWorkerClient';
 import { exportProjectZip, saveProjectZipDirectly } from '../export/zip';
 import { localizeError, type LocalizedError } from '../errorText';
 import { geometryHistoryLabel, geometryOriginLabel } from '../geometry/labels';
@@ -9,6 +9,8 @@ import type { Project } from '../types';
 import { calibrationMatchesSource, scaleSourceForAsset } from '../viewer/scale';
 import { Section } from './common';
 import { downloadBlob, fmtBytes } from './misc';
+
+const SOLVER_MODES: readonly SurfaceExportMode[] = ['msh', 'vtk', 'inp', 'obj'];
 
 export function ExportPanel(props: { project: Project; refreshKey: number }) {
   const { language, tr } = useI18n();
@@ -97,7 +99,7 @@ export function ExportPanel(props: { project: Project; refreshKey: number }) {
     }
   }
 
-  async function exportGeometry(mode: 'ply' | 'stl') {
+  async function exportGeometry(mode: GeometryExportMode) {
     if (!selected || !scaleApplies || loading || active.current) return;
     const controller = new AbortController();
     const token = { controller };
@@ -157,7 +159,7 @@ export function ExportPanel(props: { project: Project; refreshKey: number }) {
           </div>
         </div>
         <div className="geometry-export">
-          <h3>{tr('形状(PLY / STL)', 'Geometry (PLY / STL)')}</h3>
+          <h3>{tr('形状(PLY / STL / MSH / VTK / INP / OBJ)', 'Geometry (PLY / STL / MSH / VTK / INP / OBJ)')}</h3>
           <label>
             {tr('出力対象（保存履歴）', 'Geometry to export (history)')}
             <select value={selectedId} disabled={loading || entries.length === 0 || operation !== null}
@@ -190,19 +192,28 @@ export function ExportPanel(props: { project: Project; refreshKey: number }) {
             <button disabled={selected?.asset.kind !== 'mesh' || !scaleApplies || loading || operation !== null} onClick={() => void exportGeometry('stl')}>
               {tr('STLを出力', 'Export STL')}
             </button>
+            {SOLVER_MODES.map((mode) => <button key={mode}
+              disabled={selected?.asset.kind !== 'mesh' || !scaleApplies || loading || operation !== null}
+              onClick={() => void exportGeometry(mode)}>
+              {tr(`${mode.toUpperCase()}を出力`, `Export ${mode.toUpperCase()}`)}
+            </button>)}
             {operation === 'geometry' && <button onClick={cancelGeometry}>{tr('中止', 'Cancel')}</button>}
           </div>
           <p className="hint">{tr(
-            'PLYは点群またはサーフェスの頂点と面索引を保持します。STLはサーフェス専用です。どちらも数値座標をプロジェクト単位として出力するため、読込先で同じ単位を指定してください。',
-            'PLY preserves points or surface vertices and face indices. STL supports surfaces only. Coordinates use the project unit; select the same unit in the receiving application.',
+            'PLYは点群またはサーフェスの頂点と面索引を保持します。STL / MSH / VTK / INP / OBJはサーフェス専用です。いずれも数値座標をプロジェクト単位として出力するため、読込先で同じ単位を指定してください。',
+            'PLY preserves points or surface vertices and face indices. STL, MSH, VTK, INP and OBJ support surfaces only. Coordinates use the project unit; select the same unit in the receiving application.',
+          )}</p>
+          <p className="hint">{tr(
+            'MSH(Gmsh 2.2)/ VTK / INP(Abaqus・CalculiX)/ OBJは表面の三角形メッシュ(シェル)です。四面体のソリッドFEMメッシュではありません。INPは形状(節点とS3要素)のみのため、解析前に厚さ・材料・シェル断面を定義してください。退化面などは修正せずに出力します。',
+            'MSH (Gmsh 2.2), VTK, INP (Abaqus/CalculiX) and OBJ contain a triangular surface (shell) mesh, not a tetrahedral solid FEM mesh. INP contains geometry only (nodes and S3 elements); define thickness, material and shell section before analysis. Degenerate faces and other defects are exported unrepaired.',
           )}</p>
         </div>
       </div>
       {error && <p role="alert" className="warn-box">{tr(error.ja, error.en)}</p>}
       <p className="hint" role="status" aria-live="polite" aria-busy={operation !== null}>{status && tr(status.ja, status.en)}</p>
       <p className="hint">{tr(
-        'MSH / VTU / INP(面セット付き)は四面体メッシュ生成の実装後に対応します。FEM解析は外部ソルバで実施してください。',
-        'MSH / VTU / INP (with face sets) will be available after tetrahedral meshing is implemented. Run FEM analysis in an external solver.',
+        '四面体ソリッドメッシュのMSH / VTU / INP(面セット付き)は、四面体メッシュ生成の実装後に対応します。FEM解析は外部ソルバで実施してください。',
+        'Tetrahedral solid MSH / VTU / INP (with face sets) will be available after tetrahedral meshing is implemented. Run FEM analysis in an external solver.',
       )}</p>
     </Section>
   );
