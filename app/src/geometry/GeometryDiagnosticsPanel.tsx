@@ -7,6 +7,7 @@ import { downloadBlob } from '../ui/misc';
 import { approxSizeMismatchRatio } from '../ui/projectValidation';
 import { CleaningPanel } from './CleaningPanel';
 import { geometryHistoryLabel, geometryOriginLabel } from './labels';
+import { PointFilterPanel } from './PointFilterPanel';
 import { geometryBlob, listGeometryAssets, type GeometryAsset } from './repository';
 import { createGeometryReport, diagnosticScale, type GeometryReport } from './report';
 import { inspectGeometryBlob } from './workerClient';
@@ -192,5 +193,6 @@ export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: 
       )}</p>
     </Section>
     <CleaningPanel key={props.project.id} project={props.project} entries={entries} loading={loading} onSaved={reloadHistory} />
+    <PointFilterPanel key={`${props.project.id}-points`} project={props.project} entries={entries} loading={loading} onSaved={reloadHistory} />
   </>);
 }

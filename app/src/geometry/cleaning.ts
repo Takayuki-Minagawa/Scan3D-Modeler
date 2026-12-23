@@ -1,3 +1,4 @@
+import { emptyHoleFillStats, fillHoles, HOLE_MAX_EDGES, nextCorner, type EdgeGroups, type HoleFillStats } from './holeFilling';
 import { validateMesh } from './validation';
 
 /**
@@ -20,9 +21,11 @@ export interface CleaningOptions {
   /** この面数未満の成分を除去する。0は無効。 */
   minComponentTriangles: number;
   orient: boolean;
+  /** この辺数以下の単純な境界ループを埋める(3〜HOLE_MAX_EDGES)。0は無効。 */
+  maxHoleEdges: number;
 }
 
-export interface CleaningStats {
+export interface CleaningStats extends HoleFillStats {
   inputVertices: number;
   inputTriangles: number;
   outputVertices: number;
@@ -36,6 +39,7 @@ export interface CleaningStats {
   removedComponents: number;
   removedComponentTriangles: number;
   remainingComponents: number;
+  /** 入力から向きが変わった面数(穴埋めで追加した面は含まない)。 */
   flippedTriangles: number;
   /** 処理後に1面だけが接する辺。 */
   boundaryEdges: number;
@@ -54,6 +58,7 @@ export interface CleanedMesh {
 export const CLEANING_ERRORS = {
   options: 'クリーニングの設定値が不正です',
   limit: 'クリーニングの上限(三角形20万・頂点60万)を超えています',
+  filledLimit: '穴埋め後の三角形数が上限(20万)を超えます。穴の最大辺数を小さくしてください',
   tolerance: '許容誤差が形状の大きさに対して小さすぎます。0(完全一致)を指定してください',
   empty: 'クリーニング後に三角形が残りません。許容誤差または浮遊成分のしきい値を小さくしてください',
   timeout: '形状クリーニングが時間切れになりました',
@@ -62,16 +67,21 @@ export const CLEANING_ERRORS = {
   source: 'クリーニング元の形状が見つからないか、単位が変更されています',
 } as const;
 
+export function isValidMaxHoleEdges(value: number): boolean {
+  return value === 0 || (Number.isInteger(value) && value >= 3 && value <= HOLE_MAX_EDGES);
+}
+
 /** 入力配列は変更しない。座標は移動せず、溶接した頂点は代表頂点の座標をそのまま使う。 */
 export function cleanMesh(
   positions: Float32Array,
   indices: Uint32Array,
   options: CleaningOptions,
 ): CleanedMesh {
-  const { weldTolerance, minComponentPercent, minComponentTriangles, orient } = options;
+  const { weldTolerance, minComponentPercent, minComponentTriangles, orient, maxHoleEdges } = options;
   if (!Number.isFinite(weldTolerance) || weldTolerance < 0 ||
       !Number.isFinite(minComponentPercent) || minComponentPercent < 0 || minComponentPercent > 100 ||
-      !Number.isSafeInteger(minComponentTriangles) || minComponentTriangles < 0) {
+      !Number.isSafeInteger(minComponentTriangles) || minComponentTriangles < 0 ||
+      !isValidMaxHoleEdges(maxHoleEdges)) {
     throw new Error(CLEANING_ERRORS.options);
   }
   if (positions.length / 3 > CLEANING_MAX_VERTICES || indices.length / 3 > CLEANING_MAX_TRIANGLES) {
@@ -115,10 +125,22 @@ export function cleanMesh(
   const components = removeSmallComponents(
     work.subarray(0, size), positions.length / 3, minComponentPercent, minComponentTriangles,
   );
-  const faces = components.faces;
+  let faces = components.faces;
   if (faces.length === 0) throw new Error(CLEANING_ERRORS.empty);
 
-  const flippedTriangles = orient ? orientFaces(positions, faces) : 0;
+  const original = orient ? faces.slice() : faces;
+  if (orient) orientFaces(positions, faces);
+  let holes = emptyHoleFillStats();
+  if (maxHoleEdges > 0) {
+    const filled = fillHoles(positions, faces, groupEdges(faces, positions.length / 3), maxHoleEdges);
+    faces = filled.faces;
+    holes = filled.stats;
+    if (faces.length / 3 > CLEANING_MAX_TRIANGLES) throw new Error(CLEANING_ERRORS.filledLimit);
+    // 穴埋めで閉じた殻は体積の符号が定まるため、外向きかどうかを判定し直す。
+    if (orient && holes.filledHoles > 0) orientFaces(positions, faces);
+  }
+  let flippedTriangles = 0;
+  for (let i = 1; i < original.length; i += 3) if (faces[i] !== original[i]) flippedTriangles++;
   const quality = edgeQuality(faces, positions.length / 3);
 
   // 代表頂点の入力順を保って詰める。
@@ -151,6 +173,7 @@ export function cleanMesh(
       removedComponentTriangles: components.removedTriangles,
       remainingComponents: components.remaining,
       flippedTriangles,
+      ...holes,
       ...quality,
     },
   };
@@ -286,9 +309,6 @@ function removeSmallComponents(
   return { faces: kept, removed: small.size, removedTriangles, remaining: counts.size - small.size };
 }
 
-/** 同じ辺の半辺(面番号*3+角番号)を連続させた並びと、各辺の開始位置。 */
-interface EdgeGroups { halfEdges: Uint32Array; starts: Uint32Array }
-
 function groupEdges(faces: Uint32Array, vertexCount: number): EdgeGroups {
   const keys = new Float64Array(faces.length);
   const halfEdges = new Uint32Array(faces.length);
@@ -307,16 +327,12 @@ function groupEdges(faces: Uint32Array, vertexCount: number): EdgeGroups {
   return { halfEdges, starts: Uint32Array.from(starts) };
 }
 
-function nextCorner(halfEdge: number): number {
-  return halfEdge % 3 === 2 ? halfEdge - 2 : halfEdge + 1;
-}
-
 function isForward(faces: Uint32Array, halfEdge: number): boolean {
   return faces[halfEdge] < faces[nextCorner(halfEdge)];
 }
 
-/** facesの並びをその場で反転し、反転した面数を返す。 */
-function orientFaces(positions: Float32Array, faces: Uint32Array): number {
+/** facesの並びをその場で反転する。 */
+function orientFaces(positions: Float32Array, faces: Uint32Array): void {
   const { halfEdges, starts } = groupEdges(faces, positions.length / 3);
   const faceCount = faces.length / 3;
   // 多様体辺(ちょうど2面)だけを、隣接と伝播に使う。
@@ -372,14 +388,11 @@ function orientFaces(positions: Float32Array, faces: Uint32Array): number {
   // 閉じた成分は外向き、それ以外は元の向きの多数側(同数なら先頭の面)を採用する。
   const invert = patches.map(({ size, flips, volume, closed }) =>
     closed && volume !== 0 ? volume < 0 : flips * 2 > size);
-  let flipped = 0;
   for (let face = 0; face < faceCount; face++) {
     if (Boolean(flip[face]) === invert[patchOf[face]]) continue;
     const i = face * 3;
     [faces[i + 1], faces[i + 2]] = [faces[i + 2], faces[i + 1]];
-    flipped++;
   }
-  return flipped;
 }
 
 /** 桁落ちを抑えるため、成分内の1頂点を原点とした符号付き四面体体積。 */
