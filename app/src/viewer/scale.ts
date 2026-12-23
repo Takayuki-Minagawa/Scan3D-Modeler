@@ -17,15 +17,6 @@ export function isValidScaleFactor(factor: number): boolean {
   );
 }
 
-/** アセットが使う座標系。サーフェスは通常、元点群の段階IDを引き継ぐ。 */
-export function scaleSourceForAsset(asset: AssetMeta, stage?: Stage): ScaleCalibrationSource {
-  const stageId =
-    asset.kind === 'mesh'
-      ? (stage?.sourceStageId ?? stage?.id ?? asset.stageId ?? undefined)
-      : (stage?.id ?? asset.stageId ?? undefined);
-  return { stageId, assetId: asset.id };
-}
-
 /** provenanceのない旧校正は、安全のため新しい形状へ自動適用しない。 */
 export function calibrationMatchesSource(
   calibration: ScaleCalibration | undefined,

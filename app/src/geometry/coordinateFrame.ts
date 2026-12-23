@@ -24,7 +24,7 @@ export function coordinateStageId(
 }
 
 /**
- * viewer/scale.ts の scaleSourceForAsset(asset, stage) の置き換え。listGeometryAssets の要素を渡す。
+ * 校正の由来照合に使う座標系列。listGeometryAssets の要素を渡す。
  * 系列が未解決の要素では、従来どおり1段だけたどる。
  */
 export function scaleSourceForEntry(entry: {

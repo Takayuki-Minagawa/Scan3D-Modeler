@@ -99,13 +99,24 @@ test('36 independent cube corners weld to 8 without moving, mutating input or lo
 test('nearby vertices weld across every cell boundary, up to and including the tolerance', () => {
   // 2^-3 は Float32 で正確に表せるため、境界値の判定に丸めが混ざらない。
   const tolerance = 0.125;
-  for (let step = 0; step < 64; step++) {
-    const x = step / 32;
-    const mesh = [0, 0, 0, 10, 0, 0, 0, 10, 0, x + 20, 0, 0, x + 20 + tolerance, 0, 0, 20, 10, 5];
-    const result = clean(mesh, [0, 1, 2, 3, 1, 5, 4, 2, 5], { weldTolerance: tolerance });
-    assert.equal(result.stats.weldedVertices, 1, `step ${step}`);
-    assert.ok([...result.positions].includes(x + 20), 'the earliest vertex represents the pair');
-    assert.equal(clean(mesh, [0, 1, 2, 3, 1, 5, 4, 2, 5], { weldTolerance: tolerance * 0.99 }).stats.weldedVertices, 0);
+  // 3軸それぞれ(符号の正負とも)で、セル境界をまたぐ近接頂点を取りこぼさないこと。
+  for (const axis of [0, 1, 2]) {
+    for (const sign of [1, -1]) {
+      for (let step = 0; step < 64; step++) {
+        const x = step / 32;
+        const at = (value) => [0, 1, 2].map((k) => (k === axis ? sign * value : 0));
+        const mesh = [
+          ...at(0), ...at(10), ...[0, 1, 2].map((k) => (k === (axis + 1) % 3 ? 10 : 0)),
+          ...at(x + 20), ...at(x + 20 + tolerance),
+          ...[0, 1, 2].map((k) => (k === axis ? sign * 20 : k === (axis + 1) % 3 ? 10 : 5)),
+        ];
+        const indices = [0, 1, 2, 3, 1, 5, 4, 2, 5];
+        const result = clean(mesh, indices, { weldTolerance: tolerance });
+        assert.equal(result.stats.weldedVertices, 1, `axis ${axis} sign ${sign} step ${step}`);
+        assert.ok([...result.positions].includes(sign * (x + 20)), 'the earliest vertex represents the pair');
+        assert.equal(clean(mesh, indices, { weldTolerance: tolerance * 0.99 }).stats.weldedVertices, 0);
+      }
+    }
   }
 });
 

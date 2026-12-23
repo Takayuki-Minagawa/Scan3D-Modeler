@@ -11,7 +11,7 @@ import { geometryBlob, listGeometryAssets, type GeometryAsset } from './reposito
 import { createGeometryReport, diagnosticScale, type GeometryReport } from './report';
 import { inspectGeometryBlob } from './workerClient';
 
-export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: number }) {
+export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: number; onStorageChanged?: () => void }) {
   const { language, tr } = useI18n();
   const [entries, setEntries] = useState<GeometryAsset[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -47,6 +47,7 @@ export function GeometryDiagnosticsPanel(props: { project: Project; refreshKey: 
 
   /** 追記した履歴だけを一覧へ反映し、表示中の診断結果と選択は維持する。 */
   async function reloadHistory() {
+    props.onStorageChanged?.();
     const generation = listGeneration.current;
     const next = await listGeometryAssets(props.project.id);
     if (generation === listGeneration.current) setEntries(next);

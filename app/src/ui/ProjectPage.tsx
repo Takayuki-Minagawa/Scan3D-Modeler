@@ -64,6 +64,8 @@ export function ProjectPage(props: {
   // 撮影・ジョブ完了などでギャラリー/ビューア/出力を再読込させるためのキー
   const [refreshKey, setRefreshKey] = useState(0);
   const bump = () => setRefreshKey((k) => k + 1);
+  // 形状の追記など、ビューア等の再読込を伴わずに使用量表示だけを更新する。
+  const [storageTick, setStorageTick] = useState(0);
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: 'capture', label: tr('取込', 'Import') },
     { id: 'images', label: tr('画像', 'Images') },
@@ -153,7 +155,7 @@ export function ProjectPage(props: {
         </section>
       )}
 
-      <StoragePanel refreshKey={refreshKey} onManageStorage={props.onBack} compact />
+      <StoragePanel refreshKey={refreshKey + storageTick} onManageStorage={props.onBack} compact />
 
       <nav className="tabs" role="tablist" aria-label={tr('プロジェクトの画面', 'Project views')} onKeyDown={onTabKeyDown}>
         {tabs.map((t, index) => (
@@ -206,7 +208,11 @@ export function ProjectPage(props: {
         </ViewerLoadBoundary>
       )}
       {tab === 'export' && <ExportPanel project={project} refreshKey={refreshKey} />}
-      {tab === 'diagnostics' && <GeometryDiagnosticsPanel project={project} refreshKey={refreshKey} />}
+      {tab === 'diagnostics' && <GeometryDiagnosticsPanel
+        project={project}
+        refreshKey={refreshKey}
+        onStorageChanged={() => setStorageTick((k) => k + 1)}
+      />}
       </div>
     </main>
   );

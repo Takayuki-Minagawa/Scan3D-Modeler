@@ -536,11 +536,12 @@ export class ThreeView {
     }
 
     const color = VIEWER_PALETTE[this.theme].measurement;
+    // 辺の重ね表示(透明パス)より手前に描くため、計測マーカーも透明パスへ載せて renderOrder を効かせる。
     const markerRadius = Math.max(this.modelRadius * 0.012, 1e-6);
     for (const point of this.measurementPoints) {
       const marker = new THREE.Mesh(
         new THREE.SphereGeometry(markerRadius, 16, 12),
-        new THREE.MeshBasicMaterial({ color, depthTest: false }),
+        new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true }),
       );
       marker.position.copy(point);
       marker.renderOrder = 10;
@@ -549,7 +550,7 @@ export class ThreeView {
     if (this.measurementPoints.length === 2) {
       const line = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(this.measurementPoints),
-        new THREE.LineBasicMaterial({ color, depthTest: false }),
+        new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }),
       );
       line.renderOrder = 10;
       this.measurementGroup.add(line);

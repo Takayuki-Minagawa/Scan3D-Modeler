@@ -151,8 +151,8 @@ export function CleaningPanel(props: {
         `Target: ${selected.asset.name} / ${geometryOriginLabel(selected, tr)} / the tolerance refers to dimensions at scale ×${Number(scale.factor.toPrecision(7))}.`,
       )}</p>}
       {orient && <p className="hint">{tr(
-        '向きの統一では閉じた殻をすべて外向きにします。内部の空洞を内向きの殻で表した形状では、OFFにしてください。',
-        'Unifying orientation turns every closed shell outward. Turn it off if inward shells represent internal cavities.',
+        '向きの統一では閉じた殻を外向きにします。面どうしが重なって接する殻(重複面の除去で開く殻)や非多様体辺を挟む部分は対象外です。内部の空洞を内向きの殻で表した形状では、OFFにしてください。',
+        'Unifying orientation turns closed shells outward. Shells that touch along coincident faces (opened by duplicate-face removal) and parts across non-manifold edges are not covered. Turn it off if inward shells represent internal cavities.',
       )}</p>}
       {!valid && <p role="alert" className="warn-box">{tr(
         '許容誤差は0以上、割合は0〜100、面数は0以上の整数で入力してください。',
@@ -180,8 +180,8 @@ export function CleaningPanel(props: {
             <div><dt>{tr('向きが矛盾する辺', 'Edges with inconsistent winding')}</dt><dd>{count(stats.inconsistentWindingEdges)}</dd></div>
           </dl>
           <p className="hint">{tr(
-            '境界辺・非多様体辺が0件でも、自己交差などは未検査のため水密性やFEM適合性は保証しません。',
-            'Zero boundary and non-manifold edges do not certify watertightness or FEM suitability; self-intersections are unchecked.',
+            'これらの件数は校正倍率を掛ける前の保存座標で判定しています。倍率適用後の丸めにより、「形状診断」や出力での件数とわずかに異なる場合があります。境界辺・非多様体辺が0件でも、自己交差などは未検査のため水密性やFEM適合性は保証しません。',
+            'These counts use the stored coordinates before the calibration factor. Rounding after scaling can make counts in Diagnostics or exports differ slightly. Zero boundary and non-manifold edges do not certify watertightness or FEM suitability; self-intersections are unchecked.',
           )}</p>
         </>}
       </div>
