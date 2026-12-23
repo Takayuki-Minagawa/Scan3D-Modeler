@@ -3,7 +3,7 @@
 **このファイルは開発の中断・再開のための引き継ぎ台帳です。**
 作業を再開するときは、①このファイル ②[Webアプリ構築_作業計画.md](Webアプリ構築_作業計画.md) ③`git log` の3つを読めば状況を把握できます。作業を進めたら必ずこのファイルを更新してください。
 
-最終更新: 2026-12-24(ループ3: 切断平面による削除・ID付け替え共通化・フレーム抽出の堅牢化)
+最終更新: 2026-12-24(ループ1〜3をmainへマージし、GitHub Pagesへ再公開)
 
 ---
 
@@ -14,6 +14,7 @@ MITライセンス・依存ライセンス検査、容量保全、保存サム�
 実再構成(OpenMVG/自前MVS/PoissonRecon/Manifold/fTetWild のWASM化)は**Emscripten未整備・実測条件未充足でソースビルド未実施**。2026-09-25時点でCMakeは利用可能になったが、引き続きスタブ+合成デモで代替中。
 2026-09-25にWeb・GitHub調査に基づくF1〜F3を実装し、[PR #3](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/pull/3)をレビュー・修正後にマージした。作業用の追加機能計画MDは整理のため削除。開発中のGitHub Actionsは禁止、最終公開時のGitHub Pagesのみ許可。
 2026-09-30は全面改修を不要と判断し、形状の検証・読込を共通化して、履歴ごとの非破壊診断とJSON保存を追加した。外部PLYとZIP復元の検証も補強。[PR #4](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/pull/4)は28テスト・本番ビルド・ブラウザ確認・独立レビューと修正を経てmainへマージ済み（`e5137c9`）。[GitHub Pages公開版](https://takayuki-minagawa.github.io/Scan3D-Modeler/)も更新済み（公開コミット`364bbde`）。2026-10-15に修正要望対応の[PR #6](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/pull/6)をmainへマージし（`7bf78e4`）、公開版も再公開済み（公開コミット`eca277f`、ヘッダーに「版 7bf78e4」を表示）。
+2026-12-24に、計画→サブエージェント実装→PR→独立レビュー→マージのループを3回実施した([PR #7](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/pull/7) `dede551`、[PR #8](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/pull/8) `7d00438`、[PR #9](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/pull/9) `88a847c`)。WASMなしで成立する範囲として、解析向け出力(MSH/VTK/INP/OBJ)、非破壊クリーニング・穴埋め・点群フィルタ・切断平面、ビューア強化、品質確認レポート、プロジェクト検索/複製を追加。mainは `88a847c`、157テスト、`npm audit` 0件。公開版も再公開済み(公開コミット `2291ba8`、ヘッダーに「版 88a847c」)。4回目のループは行っていない。残る項目は、Emscripten・実撮影データ・実機が必要なものか、効果の小さいものに限られるため(「次にやること」参照)。
 
 ```
 cd app && npm install && npm run dev   # http://localhost:5173
@@ -222,7 +223,9 @@ LGTM付きレビューの軽微な提案4件を確認し、次のとおり反映
 
 ## 次にやること(優先順)
 
-1. Emscripten固定版、20〜60枚の実撮影画像、CAD正解形状、Android端末を揃え、フェーズ0の技術・性能・精度検証を続ける。F4/F5はこの測定で採否を決める。
+1. Emscripten固定版、20〜60枚の実撮影画像、CAD正解形状、Android端末を揃え、フェーズ0の技術・性能・精度検証を続ける。F4/F5はこの測定で採否を決める。fTetWildのGMP依存(LGPLv3/GPLv2の見込み)とMIT配布方針の整合も、ここで一次資料により確認する。
+2. 2026-12-24に追加した機能の実環境確認: 解析向け出力のGmsh・CalculiX・ParaViewでの読込、OSに保存されたファイルの中身、実カメラ、スマホ実機での処理時間、品質レポートのA4印刷。
+3. 環境なしで進められる小粒の残り: 机面の自動検出と矩形選択による削除(1E-2の残り)、パイプライン画面で切断済み・フィルタ済み段階を区別して表示、診断結果の永続化、画像の並べ替え・複数選択、設定画面、キーボードショートカット。
 
 ## 追加機能の再調査(2026-09-25)
 
@@ -346,3 +349,15 @@ Web、GitHubの一次資料と現在のコードを照合し、画像セット�
 - **フレーム抽出:** `createStage` 後・最初のcheckpoint前に落ちるとrunningのframes段階が孤立しうることをコードで確定し、段階IDを先にcheckpointへ保存→`bindStage`→無ければ作成、の順に変更(checkpoint形式は不変。旧版で既に孤立した段階は回収しない)。ループ本体をDOM・保存・採点を注入できる関数に切り出し、照合をエンジン経由でテスト(照合を外す等の変異で失敗することを確認)。
 - **ローカル検証:** `npm test` 157テスト、`npm run build`、`npm audit` 0件。内蔵ブラウザで、クリーニング済みサーフェスをY=75mm(校正×2.5)で切断(20→14面、切断済みサーフェス #2)→穴埋め(1穴・6面追加、境界辺0)→点群の切断(72,000→22,643点)→ビューアの切断プレビューとPNG保存→品質レポート(切断済み点群の名称と処理条件が日本語表記)→ZIP出力(1.1MB)→復元成功→プロジェクト複製成功を確認。
 - **未検証:** 上限付近(三角形20万・100万点)の切断の処理時間、実動画でのクラッシュ再開、スマホ実機。
+
+### PR #9 レビューとマージ(2026-12-24)
+
+- [PR #9](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/pull/9)を別のOpusサブエージェント2体がレビュー。マージ阻害なし。切断は約17.7万回の乱数検査で欠陥の増加0、ID付け替えは旧実装との一致をZIP 4,000件・複製2万件で確認。指摘に従い、切断プレビューで校正系列の異なる形状を同時表示したときの案内と、校正倍率が変わったときの位置リセットを反映し、mainへマージ(`88a847c`)。作業ブランチとworktreeは削除済み。
+- **未実施:** レビュー担当は実ブラウザでの確認をしていない。レビュー後の切断プレビュー修正2点は型検査・テスト・ビルドのみで、ブラウザでの再確認はしていない。
+
+### GitHub Pages再公開(2026-12-24)
+
+- マージ後のmain(`88a847c`、未コミット変更なし)で `npm ci` → `npm test`(157テスト成功)→ `npm run build` を通し、`app/dist` 20ファイルを生成。`vite preview`(localhost:4173)で、Service Worker登録1件、分離実行有効、クリーニング・点群フィルタ・切断の各Workerの保存、ビューアと辺表示Workerの読込、コンソールエラー0件を確認。
+- `gh-pages` を別worktreeに取り出し、`app/dist` をルートへ配置(`.nojekyll` 維持)。公開コミット `2291ba8ff477d87c8b7b4adc9138816e0a16cde6`(直前は `eca277f`、戻す場合はこれを再公開)。Pagesビルドのためだけに Actions を一時有効化し、[pages build and deployment #51457593183](https://github.com/Takayuki-Minagawa/Scan3D-Modeler/actions/runs/51457593183) の成功後に再び無効化(`enabled: false` を確認)。開発用workflowは追加していない。
+- 公開URLの21配信ファイル(`.nojekyll` 含む)すべてがHTTP 200を返し、SHA-256がローカル `app/dist` と一致。一時プロファイルのheadless Chromeで、ヘッダー「版 88a847c · 2026/12/24 07:50」、Service Worker登録(activated)、再読込後の「WASM並列: 有効」(crossOriginIsolated)、コンソールエラー0件を確認。内蔵ブラウザでは公開版でデモ生成→クリーニング保存→切断保存(各Worker)が成功。
+- **注意:** アプリ内蔵ブラウザ(Claudeデスクトップ)では、公開版のService Worker登録だけが「An unknown error occurred when fetching the script」で失敗し「WASM並列: 準備失敗」と表示された(同じファイルのfetchは200、headless Chromeでは登録成功)。内蔵ブラウザ側の制約とみているが原因は未特定。利用者の通常のChrome・Edge・Safari・スマホでの公開版確認は未実施。
