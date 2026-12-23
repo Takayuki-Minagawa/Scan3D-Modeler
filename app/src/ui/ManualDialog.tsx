@@ -123,6 +123,10 @@ export function ManualDialog({ open, onClose }: ManualDialogProps) {
                 '「点群のフィルタ」では、周囲から離れた点の除去と、セル幅を指定した間引きができます。元の点群は残り、結果は新しい履歴になります。',
                 'Point cloud filter removes points far from their neighbors and thins the cloud by cell size. The original stays, and the result is saved as new history.',
               )}</li>
+              <li>{tr(
+                '「切断平面で削除」では、机面や背景など、軸に垂直な平面の片側を点群・サーフェスから削除して新しい履歴に保存できます。切り口は開いたままです。「ビューア」の「切断プレビュー」で、保存前に位置を確かめられます。',
+                'Delete by cutting plane removes everything on one side of an axis-aligned plane, such as a table top or background, from a point cloud or surface and saves it as new history. The cut stays open. Use Cut preview in Viewer to check the position first.',
+              )}</li>
               <li>{tr('「出力」からプロジェクトZIPを保存します。形状は保存履歴を選び、点群ならPLY、サーフェスならPLY・STL・MSH・VTK・INP・OBJで保存できます。MSH・VTK・INP・OBJも表面の三角形メッシュ(シェル)で、ソリッドFEMメッシュではありません。INPは厚さ・材料・シェル断面の定義が別途必要です。読込先でもプロジェクトと同じ単位を指定してください。', 'Save a project ZIP from Export. Choose geometry from history: PLY for points, or PLY, STL, MSH, VTK, INP or OBJ for surfaces. MSH, VTK, INP and OBJ are also triangular surface (shell) meshes, not solid FEM meshes; INP still needs thickness, material and a shell section. Select the same project unit in the receiving application.')}</li>
               <li>{tr('「出力」の「品質確認レポート(HTML)」では、選んだ形状の寸法・校正・検査結果・処理履歴・未検査項目を1つのHTMLに保存できます。ブラウザの印刷からPDFにもできます。', 'Quality check report (HTML) in Export saves the dimensions, calibration, inspection results, history and unchecked items of the chosen geometry as one HTML file, which you can print to PDF from the browser.')}</li>
             </ol>

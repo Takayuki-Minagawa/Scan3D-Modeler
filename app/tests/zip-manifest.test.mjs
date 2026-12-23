@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCleanedRecords } from '../.test-build/cleanedStage.mjs';
+import { axisPlane } from '../.test-build/planeCut.mjs';
+import { buildPlaneCutRecords } from '../.test-build/planeCutStage.mjs';
 import { normalizeImportedStageSequences } from '../.test-build/zipSchema.mjs';
 import {
   buildManifest,
@@ -96,6 +98,35 @@ test('a cleaned copy of an external mesh keeps the imported stage as its coordin
   roundTrip(calibrated('ext', 'cMesh'), stages, assets);
   roundTrip(calibrated('ext', 'extMesh'), stages, assets);
   rejects(calibrated('c', 'cMesh'), stages, assets, /座標系列が一致しません/);
+});
+
+test('plane-cut points and surfaces survive the round trip in the frame of the original points', () => {
+  const settings = {
+    axis: 'z', keepSide: 'less', position: 2, positionInProjectUnit: 4, scaleFactor: 2, plane: axisPlane('z', 2, 'less'),
+  };
+  const cut = (source, sourceStage, id, stats) => buildPlaneCutRecords(
+    project(), { asset: source, stage: sourceStage }, { stats, buffer: new ArrayBuffer(12) }, settings,
+    { stageId: id, assetId: `${id}Asset`, seq: 9, createdAt: 2 },
+  );
+  const [dense] = demoStages();
+  const [cloud] = demoAssets();
+  const cutCloud = cut(cloud, dense, 'cutCloud', { kind: 'pointcloud', inputPoints: 3, outputPoints: 1, removedPoints: 2 });
+  const surface = stage('surface2', 'surface', 'cutCloud', { demo: true, origin: 'demo' });
+  const surfaceMesh = asset('surfaceMesh2', 'mesh', 'surface2');
+  const cutMesh = cut(surfaceMesh, surface, 'cutMesh', {
+    kind: 'mesh', inputVertices: 8, inputTriangles: 12, outputVertices: 8, outputTriangles: 10,
+    cutTriangles: 8, removedTriangles: 2, addedVertices: 4, removedVertices: 4,
+  });
+  const cleaned = stage('cleaned3', 'cleaned', 'cutMesh', { demo: true, origin: 'demo' });
+  const stages = [dense, cutCloud.stage, surface, cutMesh.stage, cleaned];
+  const assets = [cloud, cutCloud.asset, surfaceMesh, cutMesh.asset, asset('cleanedMesh3', 'mesh', 'cleaned3')];
+  for (const { id } of assets) {
+    const { manifest } = roundTrip(calibrated('dense', id), stages, assets);
+    assert.deepEqual(manifest.stages[1].params, cutCloud.stage.params);
+    for (const wrong of ['cutCloud', 'surface2', 'cutMesh']) {
+      rejects(calibrated(wrong, id), stages, assets, /座標系列が一致しません/);
+    }
+  }
 });
 
 test('calibration references must be complete, present and point at geometry', () => {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { CutPlane } from '../geometry/planeCut';
 import { EDGE_OVERLAY_COLORS, type EdgeOverlay } from './edgeOverlay';
 
 type ViewerTheme = 'light' | 'dark';
@@ -116,6 +117,8 @@ export class ThreeView {
   private measurementListener: MeasurementListener | null = null;
   private measurementEnabled = false;
   private displayScale = 1;
+  /** 全マテリアルがこの配列自体を参照するので、中身の入替だけで反映される。 */
+  private readonly clippingPlanes: THREE.Plane[] = [];
   private modelRadius = 0;
   private pointerStart: { id: number; x: number; y: number } | null = null;
   private raycaster = new THREE.Raycaster();
@@ -128,6 +131,7 @@ export class ThreeView {
 
   constructor(private container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.localClippingEnabled = true;
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.domElement.tabIndex = 0;
     this.renderer.domElement.setAttribute('role', 'img');
@@ -318,6 +322,7 @@ export class ThreeView {
       const mat = new THREE.PointsMaterial({
         color: VIEWER_PALETTE[this.theme].point,
         sizeAttenuation: true,
+        clippingPlanes: this.clippingPlanes,
       });
       this.points = new THREE.Points(geo, mat);
       this.points.scale.setScalar(this.displayScale);
@@ -350,6 +355,7 @@ export class ThreeView {
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
+        clippingPlanes: this.clippingPlanes,
       });
       this.mesh = new THREE.Mesh(geo, mat);
       this.mesh.scale.setScalar(this.displayScale);
@@ -375,6 +381,7 @@ export class ThreeView {
         wireframe: true,
         transparent: true,
         opacity: 0.55,
+        clippingPlanes: this.clippingPlanes,
       }),
     );
     this.mesh.add(this.wireframe);
@@ -408,6 +415,7 @@ export class ThreeView {
           depthTest: false,
           // ワイヤーフレームと同じ透過パスに入れ、renderOrderで確実に手前へ描く。
           transparent: true,
+          clippingPlanes: this.clippingPlanes,
         }),
       );
       lines.renderOrder = kind === 'boundary' ? 5 : 6;
@@ -444,6 +452,21 @@ export class ThreeView {
       Math.max(this.modelRadius, 1e-3) * this.displayScale * 0.006,
     );
     this.replaceGrid(VIEWER_PALETTE[this.theme]);
+  }
+
+  /**
+   * 形状の片側を表示だけ隠す(計測マーカーとグリッドは隠さない)。
+   * 平面は表示座標、つまり校正倍率を適用した寸法で指定する。
+   */
+  setClipPlane(plane: CutPlane | null): void {
+    this.clippingPlanes.length = 0;
+    if (plane) this.clippingPlanes.push(new THREE.Plane(new THREE.Vector3(...plane.normal), -plane.offset));
+  }
+
+  /** 表示中オブジェクトの外接箱(表示座標)。断面プレビューの範囲に使う。 */
+  displayBounds(): { min: MeasurementPoint; max: MeasurementPoint } | null {
+    const box = this.visibleBounds()?.box;
+    return box ? { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] } : null;
   }
 
   setMeasurementEnabled(enabled: boolean, listener?: MeasurementListener): void {
@@ -500,7 +523,15 @@ export class ThreeView {
     const targets: THREE.Object3D[] = [];
     if (this.mesh?.visible) targets.push(this.mesh);
     if (this.points?.visible) targets.push(this.points);
-    const hit = this.raycaster.intersectObjects(targets, false)[0];
+    // raycastはクリッピングを考慮しないため、プレビューで隠れている側を除く。
+    const hit = this.raycaster.intersectObjects(targets, false).find(({ object, index, point }) => {
+      const shown = object === this.points && index !== undefined
+        ? new THREE.Vector3()
+            .fromBufferAttribute(this.points.geometry.getAttribute('position'), index)
+            .multiplyScalar(this.displayScale)
+        : point;
+      return this.clippingPlanes.every((plane) => plane.distanceToPoint(shown) >= 0);
+    });
     if (!hit) return;
 
     // Points.raycastのhit.pointは頂点ではなくray上の最近点なので、indexから
