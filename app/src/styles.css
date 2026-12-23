@@ -1047,3 +1047,5 @@ label.check {
 .diagnostics-grid dt { font-size: 0.85rem; opacity: 0.8; }
 .diagnostics-grid dd { margin: 4px 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .diagnostics-methods { margin-top: 16px; }
+.cleaning-controls input[type='number'] { width: 100%; max-width: 12rem; box-sizing: border-box; }
+.cleaning-controls label.check { display: flex; align-items: center; }
