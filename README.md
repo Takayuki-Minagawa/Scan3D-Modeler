@@ -21,6 +21,7 @@
 | 形状診断 | 保存履歴から対象を選び、寸法・三角形面積合計・退化面・境界辺・非多様体辺・向き不整合・重複面を非破壊で検査。条件と由来を含むJSONを保存可能 |
 | サーフェスのクリーニング | 頂点の溶接(許容誤差)、退化面・重複面・浮遊成分の除去、面の向きの統一を行い、元形状を変更せず「クリーニング済み」履歴として追記。小さな単純ループの穴埋めは任意(既定は無効)。自己交差の解消は未対応 |
 | 点群のフィルタ | 外れ値除去(k近傍の統計)とボクセル間引きを行い、元の点群を変更せず新しい履歴として追記。残した点の座標は動かさない |
+| 切断平面で削除 | 軸に垂直な平面の片側(机面・背景など)を点群・サーフェスから削除し、新しい履歴として追記。サーフェスは平面で切り分け、切り口は開いたまま(穴埋めで閉じられる場合あり)。ビューアで切断プレビュー可 |
 | 品質確認レポート | 寸法・面積・水密性の指標・処理履歴・未検査項目をまとめた自己完結HTMLを出力(印刷からPDF保存可)。合否判定はしない |
 | プロジェクト一覧 | 検索・並べ替え・プロジェクト複製(履歴と校正参照を付け替えて複製) |
 | ビューア補助 | 視点プリセット、正射影時のスケールバー、PNG保存、ワイヤーフレームと境界辺・非多様体辺の重ね表示 |
@@ -128,6 +129,7 @@ Scan2FEM is an experimental, static web application for organizing photos and vi
 | Geometry diagnostics | Select a stored history entry to inspect dimensions, triangle area, degenerate faces, boundary/non-manifold edges, inconsistent winding and duplicate faces without changing it. Save a JSON report with methods and provenance |
 | Surface cleaning | Welds vertices (with tolerance), removes degenerate, duplicate and floating faces and unifies orientation, appending a Cleaned history entry without changing the source. Filling small simple boundary loops is optional (off by default). Self-intersection repair is not supported |
 | Point-cloud filter | Statistical outlier removal (k nearest neighbours) and voxel thinning, appended as new history without changing the source; kept points are not moved |
+| Plane cut | Removes one side of an axis-aligned plane (desk, background) from point clouds and surfaces, appended as new history. Surfaces are split at the plane and the cut stays open (hole filling may close it). The viewer offers a cut preview |
 | Quality report | A self-contained HTML report of dimensions, area, watertightness indicators, processing history and unchecked items (print to PDF). It does not issue a pass/fail verdict |
 | Project list | Search, sorting and project duplication (history and calibration references are remapped) |
 | Viewer aids | Preset views, a scale bar in orthographic projection, PNG snapshots, and wireframe / boundary and non-manifold edge overlays |

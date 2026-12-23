@@ -1,16 +1,18 @@
+import { remapProjectRecords, type RemappedRecords } from '../db/remapProjectRecords';
 import { coordinateStageId } from '../geometry/coordinateFrame';
 import type { AssetMeta, Project, Stage } from '../types';
 import {
   expectFiniteNumber,
   expectOnlyKeys,
   expectRecord,
+  normalizeImportedStageSequences,
   validateAsset,
   validateProject,
   validateStage,
 } from './zipSchema';
 
 /**
- * project.json の組み立てと、段階・アセット・校正の相互参照検証。
+ * project.json の組み立てと、段階・アセット・校正の相互参照検証、取込レコードの作成。
  * DBやBlobに依存しない純関数だけを置く(本体データの検証は zip.ts)。
  */
 export interface Manifest {
@@ -71,7 +73,7 @@ export function parseManifest(parsed: unknown): Manifest {
 
 /**
  * マニフェスト内の相互参照を検証する。entryNames はZIP内の全項目名。
- * 復元時の参照の振り直しに使うため、IDで引けるアセット一覧を返す。
+ * 検証済みのアセットをIDで引ける一覧を返す。
  */
 export function validateManifestReferences(
   manifest: Manifest,
@@ -180,7 +182,7 @@ export function validateManifestReferences(
         throw new Error(`サムネイル「${asset.name}」の原画参照が不正です`);
       }
     } else if (asset.kind === 'frame' && asset.sourceAssetId) {
-      // frame → 抽出元video。動画だけ削除済みの参照切れは復元時に外す(zip.ts のID振り直しで処理)。
+      // frame → 抽出元video。動画だけ削除済みの参照切れは復元時に外す(buildImportRecords)。
       const source = assetById.get(asset.sourceAssetId);
       if (source && source.kind !== 'video') {
         throw new Error(`フレーム「${asset.name}」の抽出元参照が不正です`);
@@ -202,5 +204,27 @@ export function closeRunningStage(stage: Stage): Stage {
     ...stage,
     status: 'failed',
     note: [stage.note, '実行途中に出力されたZIPのため中断扱い'].filter(Boolean).join(' / '),
+  };
+}
+
+/** 検証済みマニフェストから、全IDを振り直した取込レコードを作る(保存はしない)。 */
+export function buildImportRecords(
+  manifest: Manifest,
+  options: { createId: () => string; timestamp: number },
+): RemappedRecords {
+  const { project, stages, assets } = remapProjectRecords(
+    { ...manifest, stages: manifest.stages.map(closeRunningStage) },
+    options.createId,
+  );
+  // 旧v1実装が出力したZIPには同一(kind, seq)の段階が含まれ得る。そのまま
+  // 書き込むとv2の一意index(byProjectKindSeq)に違反してトランザクション
+  // 全体がabortし、バックアップを復元できなくなるため、ローカルDB移行
+  // (db.ts)と同じ規則でkindごとに再採番する(sortは安定なので同値は
+  // マニフェスト記載順を保つ)
+  normalizeImportedStageSequences(stages);
+  return {
+    project: { ...project, name: `${project.name}(インポート)`, updatedAt: options.timestamp },
+    stages,
+    assets,
   };
 }

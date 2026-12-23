@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { updateProjectScaleCalibration } from '../db/projects';
 import { localizeError } from '../errorText';
 import { geometryHistoryLabel } from '../geometry/labels';
+import { parseNumber } from '../geometry/numberInput';
+import { axisPlane } from '../geometry/planeCut';
+import { DEFAULT_PLANE_INPUT, PlaneFields, planePositionText, type PlaneBounds } from '../geometry/PlaneFields';
 import { diagnosticScale } from '../geometry/report';
 import { listGeometryAssets, loadGeometry, type GeometryAsset } from '../geometry/repository';
 import { useI18n } from '../i18n';
@@ -69,6 +72,9 @@ export function ViewerPanel(props: {
   const [wireframe, setWireframe] = useState(false);
   const [showEdges, setShowEdges] = useState(false);
   const [edgeStatus, setEdgeStatus] = useState<EdgeStatus | null>(null);
+  const [clipPreview, setClipPreview] = useState(false);
+  const [clipInput, setClipInput] = useState(DEFAULT_PLANE_INPUT);
+  const [clipBounds, setClipBounds] = useState<PlaneBounds | null>(null);
   const [savingImage, setSavingImage] = useState(false);
   const [imageError, setImageError] = useState<{ ja: string; en: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,6 +98,10 @@ export function ViewerPanel(props: {
       calibrationMatchesSource(props.project.scaleCalibration, source),
     );
   const factor = calibrationApplies ? (props.project.scaleCalibration?.factor ?? 1) : 1;
+  // 表示倍率が変わると同じ数値でも切る位置が変わるため、入力済みの位置は既定(外接箱の中央)へ戻す。
+  useEffect(() => {
+    setClipInput((current) => (current.position === null ? current : { ...current, position: null }));
+  }, [factor]);
   const scaleBasis: ScaleBarBasis = calibrationApplies
     ? 'calibrated'
     : props.project.scaleCalibration
@@ -306,6 +316,17 @@ export function ViewerPanel(props: {
       setEdgeStatus(null);
     };
   }, [view, showEdges, meshData, meshFactor]);
+
+  // 倍率・表示ON/OFFを反映した後の範囲を取るため、それらのeffectより後に置く。
+  useEffect(() => {
+    setClipBounds(clipPreview ? view?.displayBounds() ?? null : null);
+  }, [view, clipPreview, cloud, mesh, showPoints, showMesh, factor]);
+  const clipPosition = clipPreview ? parseNumber(planePositionText(clipInput, clipBounds)) : NaN;
+  useEffect(() => {
+    view?.setClipPlane(
+      Number.isFinite(clipPosition) ? axisPlane(clipInput.axis, clipPosition, clipInput.keepSide) : null,
+    );
+  }, [view, clipPosition, clipInput.axis, clipInput.keepSide]);
 
   const isDemo = isDemoEntry(cloud) || isDemoEntry(mesh);
   const hasGeometry = Boolean(cloud || mesh);
@@ -553,6 +574,10 @@ export function ViewerPanel(props: {
           <input type="checkbox" checked={showEdges} onChange={(e) => setShowEdges(e.target.checked)} />
           {tr('境界辺・非多様体辺', 'Boundary / non-manifold edges')}
         </label>
+        <label className="check">
+          <input type="checkbox" checked={clipPreview} onChange={(e) => setClipPreview(e.target.checked)} />
+          {tr('切断プレビュー', 'Cut preview')}
+        </label>
         <button
           className="mini"
           disabled={!hasGeometry || loading || savingImage}
@@ -561,6 +586,28 @@ export function ViewerPanel(props: {
           {tr('PNG保存', 'Save PNG')}
         </button>
       </div>
+      {clipPreview && (
+        <div className="viewer-clip">
+          <div className="row wrap diagnostics-controls cleaning-controls">
+            <PlaneFields value={clipInput} bounds={clipBounds} unit={props.project.unit} slider onChange={setClipInput} />
+          </div>
+          <p className="hint">
+            {tr(
+              `表示だけを切り、保存データは変えません(PNGには切った状態で写ります)。位置は現在の表示倍率 ×${Number(factor.toPrecision(7))} の寸法です。`,
+              `This only hides part of the display; stored data does not change (saved PNGs show the cut). The position uses dimensions at the current display scale ×${Number(factor.toPrecision(7))}.`,
+            )}{' '}
+            {visibleSources.length > 1 && !framesMatch
+              ? tr(
+                '表示中の点群とサーフェスは座標系列が異なるため、この位置は「切断平面で削除」の値と一致しない場合があります。削除する対象だけを表示してから位置を決めてください。',
+                'The displayed point cloud and surface belong to different coordinate series, so this position may not match Delete by cutting plane. Show only the geometry you intend to cut before choosing the position.',
+              )
+              : tr(
+                '実際に削除するには「形状診断」の「切断平面で削除」に同じ値を入力してください。',
+                'To delete that side, enter the same values under Delete by cutting plane in Diagnostics.',
+              )}
+          </p>
+        </div>
+      )}
       {imageError && (
         <p className="warn-box" role="alert">
           {tr('画像を保存できません: ', 'Could not save the image: ')}

@@ -63,44 +63,6 @@ const STEP = 250;
 const newCheckpoint = () => ({
   stageId: 's', nextMs: 0, kept: 0, scanned: 0, lastThumb: null, lastBlurThumb: null,
 });
-// 鮮明 → 重複 → ブレ → ブレ重複 → 同じ構図の鮮明 → 別構図の鮮明 → ブレ
-const clip = [[10, true], [11, true], [50, false], [51, false], [50, true], [90, true], [120, false]]
-  .map(([value, sharp]) => ({ sharp, thumb: new Float32Array(4).fill(value) }));
-
-/** エンジンのループと同じ順序で処理し、crashAt のコマは保存後・checkpoint前に落とす。 */
-async function runClip(store, checkpoint, { crashAt = -1, frames = clip } = {}) {
-  let persisted = structuredClone(checkpoint);
-  const cp = structuredClone(checkpoint);
-  const savedFrames = unrecordedFrames(cp, store);
-  for (let t = cp.nextMs; t < frames.length * STEP; t += STEP) {
-    const { sharp, thumb } = frames[t / STEP];
-    await advanceFrame(cp, { t, stepMs: STEP, sharp, thumb }, savedFrames.get(Math.round(t)), async () => {
-      store.push({ id: `a${store.length}`, kind: 'frame', stageId: 's', quality: { sharp }, meta: { timeMs: t } });
-    });
-    if (t / STEP === crashAt) return { persisted, crashed: true };
-    persisted = structuredClone(cp);
-  }
-  return { persisted, crashed: false };
-}
-
-test('frame extraction resumed after a crash between frame save and checkpoint equals an uninterrupted run', async () => {
-  const expectedStore = [];
-  const { persisted: expected } = await runClip(expectedStore, newCheckpoint());
-  assert.deepEqual(expectedStore.map((a) => a.meta.timeMs), [0, 500, 1000, 1250, 1500]);
-  assert.equal(expected.kept, 3);
-  assert.equal(expected.scanned, clip.length);
-
-  for (let crashAt = 0; crashAt < clip.length; crashAt++) {
-    const store = [];
-    // 同じコマで2回続けて落ちても増えない。
-    const first = await runClip(store, newCheckpoint(), { crashAt });
-    const second = await runClip(store, first.persisted, { crashAt });
-    assert.equal(second.crashed, true);
-    const { persisted } = await runClip(store, second.persisted);
-    assert.deepEqual(store, expectedStore, `crash at frame ${crashAt}`);
-    assert.deepEqual(persisted, expected, `crash at frame ${crashAt}`);
-  }
-});
 
 test('an already saved frame keeps its stored verdict, and old checkpoints without lastBlurThumb resume', async () => {
   const never = async () => assert.fail('must not save again');

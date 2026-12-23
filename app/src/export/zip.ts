@@ -1,6 +1,6 @@
 import { strToU8, Zip, ZipPassThrough, Unzip, UnzipInflate } from 'fflate';
 import { db, uid, now } from '../db/db';
-import type { AssetMeta, Project, Stage } from '../types';
+import type { Project } from '../types';
 import { validateGeometryBlob } from '../geometry/workerClient';
 import {
   allowedEntryName,
@@ -14,10 +14,9 @@ import {
   MAX_ZIP_BYTES,
   validateZipExportLayout,
 } from './zipLimits';
-import { normalizeImportedStageSequences } from './zipSchema';
 import {
+  buildImportRecords,
   buildManifest,
-  closeRunningStage,
   parseManifest,
   validateManifestReferences,
   type Manifest,
@@ -424,8 +423,7 @@ async function importProjectEntries(entries: Map<string, Blob>): Promise<Project
     throw new Error('project.json がJSONとして不正です');
   }
   const manifest = parseManifest(parsed);
-  const assetById = validateManifestReferences(manifest, [...entries.keys()]);
-  const calibration = manifest.project.scaleCalibration;
+  validateManifestReferences(manifest, [...entries.keys()]);
 
   // 書き込みを始める前に、全アセットの本体データがZIP内に揃っているかを
   // 検証する(欠落を黙って飛ばすと「成功」表示なのに表示・出力できない
@@ -457,65 +455,11 @@ async function importProjectEntries(entries: Map<string, Blob>): Promise<Project
     }
   }
 
-  const idMap = new Map<string, string>();
-  const remap = (oldId: string): string => {
-    let v = idMap.get(oldId);
-    if (!v) {
-      v = uid();
-      idMap.set(oldId, v);
-    }
-    return v;
-  };
-
-  const t = now();
-  const remappedCalibration = calibration
-    ? {
-        ...calibration,
-        sourceStageId:
-          typeof calibration.sourceStageId === 'string'
-            ? remap(calibration.sourceStageId)
-            : undefined,
-        sourceAssetId:
-          typeof calibration.sourceAssetId === 'string'
-            ? remap(calibration.sourceAssetId)
-            : undefined,
-      }
-    : undefined;
-  const project: Project = {
-    ...manifest.project,
-    id: remap(manifest.project.id),
-    name: `${manifest.project.name}(インポート)`,
-    ...(remappedCalibration ? { scaleCalibration: remappedCalibration } : null),
-    updatedAt: t,
-  };
-  const stages: Stage[] = manifest.stages.map((s) => ({
-    ...closeRunningStage(s),
-    id: remap(s.id),
-    projectId: project.id,
-    sourceStageId: s.sourceStageId ? remap(s.sourceStageId) : null,
-  }));
-  // 旧v1実装が出力したZIPには同一(kind, seq)の段階が含まれ得る。そのまま
-  // 書き込むとv2の一意index(byProjectKindSeq)に違反してトランザクション
-  // 全体がabortし、バックアップを復元できなくなるため、ローカルDB移行
-  // (db.ts)と同じ規則でkindごとに再採番する(sortは安定なので同値は
-  // マニフェスト記載順を保つ)
-  normalizeImportedStageSequences(stages);
-  const assets: Array<{ meta: AssetMeta; oldId: string }> = manifest.assets.map((a) => ({
-    oldId: a.id,
-    meta: {
-      ...a,
-      id: remap(a.id),
-      projectId: project.id,
-      stageId: a.stageId ? remap(a.stageId) : null,
-      thumbnailAssetId: a.thumbnailAssetId ? remap(a.thumbnailAssetId) : undefined,
-      sourceAssetId:
-        a.sourceAssetId && assetById.has(a.sourceAssetId) ? remap(a.sourceAssetId) : undefined,
-    },
-  }));
+  const { project, stages, assets } = buildImportRecords(manifest, { createId: uid, timestamp: now() });
 
   // Blob準備はtransaction開始前に完了させる。途中の失敗で部分取込を残さない。
-  const preparedAssets = assets.map(({ meta, oldId }) => {
-    const data = entries.get(`assets/${oldId}`)!; // 存在・サイズは上で検証済み
+  const preparedAssets = assets.map(({ meta, originalId }) => {
+    const data = entries.get(`assets/${originalId}`)!; // 存在・サイズは上で検証済み
     return { meta, blob: data.slice(0, data.size, meta.mime) };
   });
 
