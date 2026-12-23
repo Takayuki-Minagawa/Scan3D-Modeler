@@ -85,6 +85,7 @@ export function ManualDialog({ open, onClose }: ManualDialogProps) {
             <h3>{tr('基本の流れ', 'Basic workflow')}</h3>
             <ol>
               <li>{tr('プロジェクトを作成します。', 'Create a project.')}</li>
+              <li>{tr('プロジェクト一覧では、名称・対象物名・メモの検索、並べ替え、「複製」ができます。処理の実行中は複製できません。一時停止中の処理と作成途中の段階は複製されません。', 'The project list supports searching by name, object or note, sorting, and Duplicate. Duplicate is unavailable while a job is running; paused jobs and unfinished stages are not copied.')}</li>
               <li>{tr('「取込」から静止画・動画を追加するか、カメラ撮影を使います。', 'Add images or videos from Import, or use camera capture.')}</li>
               <li>
                 {tr(

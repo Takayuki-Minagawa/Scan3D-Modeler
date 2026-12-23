@@ -31,6 +31,12 @@ export function formatAppError(error: unknown, language: Language): string {
       'Could not load the video (the format may be unsupported).',
     '実行中のジョブがあります。一時停止または完了させてからエクスポートしてください':
       'There are running jobs. Pause or complete them before exporting.',
+    '実行中のジョブがあります。一時停止または完了させてから複製してください':
+      'There are running jobs. Pause or complete them before duplicating.',
+    '空き容量が不足しているため複製できません。不要なプロジェクトを削除してから再度お試しください(複製は保存されていません)':
+      'There is not enough free storage to duplicate this project. Delete projects you no longer need and try again. No copy was saved.',
+    '本体データが見つからないか保存サイズと一致しないアセットがあるため、複製を中止しました(複製は保存されていません)':
+      'Duplication was canceled because an asset is missing its data or does not match its recorded size. No copy was saved.',
     'project.json がありません(scan2femのZIPではありません)':
       'This ZIP does not contain project.json and is not a Scan2FEM project archive.',
     '対応していない形式です': 'This project archive format is not supported.',
