@@ -85,6 +85,7 @@ export function ManualDialog({ open, onClose }: ManualDialogProps) {
             <h3>{tr('基本の流れ', 'Basic workflow')}</h3>
             <ol>
               <li>{tr('プロジェクトを作成します。', 'Create a project.')}</li>
+              <li>{tr('プロジェクト一覧では、名称・対象物名・メモの検索、並べ替え、「複製」ができます。処理の実行中は複製できません。一時停止中の処理と作成途中の段階は複製されません。', 'The project list supports searching by name, object or note, sorting, and Duplicate. Duplicate is unavailable while a job is running; paused jobs and unfinished stages are not copied.')}</li>
               <li>{tr('「取込」から静止画・動画を追加するか、カメラ撮影を使います。', 'Add images or videos from Import, or use camera capture.')}</li>
               <li>
                 {tr(
@@ -115,10 +116,15 @@ export function ManualDialog({ open, onClose }: ManualDialogProps) {
                 'In Diagnostics, choose a stored history entry to inspect dimensions, area, degenerate faces and edges, and save a JSON report with units and provenance. Original geometry stays unchanged.',
               )}</li>
               <li>{tr(
-                '同じ画面の「サーフェスのクリーニング」で、頂点の溶接、退化面・重複面・浮遊成分の除去、面の向きの統一を行い、結果を新しい履歴として保存できます。穴埋めと自己交差の解消は行いません。',
-                'Surface cleaning on the same screen welds vertices, removes degenerate, duplicate and floating faces, and unifies face orientation, saving the result as new history. It does not fill holes or resolve self-intersections.',
+                '同じ画面の「サーフェスのクリーニング」で、頂点の溶接、退化面・重複面・浮遊成分の除去、面の向きの統一を行い、結果を新しい履歴として保存できます。最大辺数を指定すると、平坦に近い小さな穴も埋められます(大きな欠損や曲面の復元には使えません)。自己交差の検査・解消は行いません。',
+                'Surface cleaning on the same screen welds vertices, removes degenerate, duplicate and floating faces, and unifies face orientation, saving the result as new history. With a maximum edge count it also fills small, nearly flat holes, but cannot restore large missing areas or curved surfaces. Self-intersections are not checked or resolved.',
+              )}</li>
+              <li>{tr(
+                '「点群のフィルタ」では、周囲から離れた点の除去と、セル幅を指定した間引きができます。元の点群は残り、結果は新しい履歴になります。',
+                'Point cloud filter removes points far from their neighbors and thins the cloud by cell size. The original stays, and the result is saved as new history.',
               )}</li>
               <li>{tr('「出力」からプロジェクトZIPを保存します。形状は保存履歴を選び、点群ならPLY、サーフェスならPLY・STL・MSH・VTK・INP・OBJで保存できます。MSH・VTK・INP・OBJも表面の三角形メッシュ(シェル)で、ソリッドFEMメッシュではありません。INPは厚さ・材料・シェル断面の定義が別途必要です。読込先でもプロジェクトと同じ単位を指定してください。', 'Save a project ZIP from Export. Choose geometry from history: PLY for points, or PLY, STL, MSH, VTK, INP or OBJ for surfaces. MSH, VTK, INP and OBJ are also triangular surface (shell) meshes, not solid FEM meshes; INP still needs thickness, material and a shell section. Select the same project unit in the receiving application.')}</li>
+              <li>{tr('「出力」の「品質確認レポート(HTML)」では、選んだ形状の寸法・校正・検査結果・処理履歴・未検査項目を1つのHTMLに保存できます。ブラウザの印刷からPDFにもできます。', 'Quality check report (HTML) in Export saves the dimensions, calibration, inspection results, history and unchecked items of the chosen geometry as one HTML file, which you can print to PDF from the browser.')}</li>
             </ol>
           </section>
 

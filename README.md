@@ -19,7 +19,10 @@
 | カメラ撮影UI（静止画・録画） | 実装済み。ただし実機カメラでの動作確認は未完了 |
 | 外部3D形状の取込・ビューア | PLY点群・三角形／四角形面、ASCII/binary STLを入力単位指定で取り込み、別履歴として表示。合成デモも表示。タッチ操作と2点間スケール校正に対応 |
 | 形状診断 | 保存履歴から対象を選び、寸法・三角形面積合計・退化面・境界辺・非多様体辺・向き不整合・重複面を非破壊で検査。条件と由来を含むJSONを保存可能 |
-| サーフェスのクリーニング | 頂点の溶接(許容誤差)、退化面・重複面・浮遊成分の除去、面の向きの統一を行い、元形状を変更せず「クリーニング済み」履歴として追記。穴埋め・自己交差の解消は未対応 |
+| サーフェスのクリーニング | 頂点の溶接(許容誤差)、退化面・重複面・浮遊成分の除去、面の向きの統一を行い、元形状を変更せず「クリーニング済み」履歴として追記。小さな単純ループの穴埋めは任意(既定は無効)。自己交差の解消は未対応 |
+| 点群のフィルタ | 外れ値除去(k近傍の統計)とボクセル間引きを行い、元の点群を変更せず新しい履歴として追記。残した点の座標は動かさない |
+| 品質確認レポート | 寸法・面積・水密性の指標・処理履歴・未検査項目をまとめた自己完結HTMLを出力(印刷からPDF保存可)。合否判定はしない |
+| プロジェクト一覧 | 検索・並べ替え・プロジェクト複製(履歴と校正参照を付け替えて複製) |
 | ビューア補助 | 視点プリセット、正射影時のスケールバー、PNG保存、ワイヤーフレームと境界辺・非多様体辺の重ね表示 |
 | 出力 | プロジェクトZIP、保存履歴を選んで点群PLY／サーフェスPLY・STL・MSH 2.2・VTK・INP(S3)・OBJを出力(いずれも表面の三角形メッシュで、四面体ソリッドメッシュではありません)。由来が一致する保存済みスケールを適用。ZIPは保存前に復元上限を検査 |
 | オフライン利用 | PWAとしてインストール可能。初回準備後はアプリ本体をオフラインで起動可能 |
@@ -123,7 +126,10 @@ Scan2FEM is an experimental, static web application for organizing photos and vi
 | Camera capture UI (photos and recordings) | Implemented, but not yet validated with physical cameras |
 | External geometry import and viewer | Imports PLY points/triangles/quads and ASCII/binary STL with a selected input unit, preserving separate history. Also displays synthetic demo geometry and supports touch and two-point scale calibration |
 | Geometry diagnostics | Select a stored history entry to inspect dimensions, triangle area, degenerate faces, boundary/non-manifold edges, inconsistent winding and duplicate faces without changing it. Save a JSON report with methods and provenance |
-| Surface cleaning | Welds vertices (with tolerance), removes degenerate, duplicate and floating faces and unifies orientation, appending a Cleaned history entry without changing the source. Hole filling and self-intersection repair are not supported |
+| Surface cleaning | Welds vertices (with tolerance), removes degenerate, duplicate and floating faces and unifies orientation, appending a Cleaned history entry without changing the source. Filling small simple boundary loops is optional (off by default). Self-intersection repair is not supported |
+| Point-cloud filter | Statistical outlier removal (k nearest neighbours) and voxel thinning, appended as new history without changing the source; kept points are not moved |
+| Quality report | A self-contained HTML report of dimensions, area, watertightness indicators, processing history and unchecked items (print to PDF). It does not issue a pass/fail verdict |
+| Project list | Search, sorting and project duplication (history and calibration references are remapped) |
 | Viewer aids | Preset views, a scale bar in orthographic projection, PNG snapshots, and wireframe / boundary and non-manifold edge overlays |
 | Export | Project ZIP and history-selected point-cloud PLY or surface PLY, STL, MSH 2.2, VTK, INP (S3) and OBJ (all triangular surface meshes, not tetrahedral solid meshes); applies source-matched calibration. ZIP export checks restore limits before writing |
 | Offline use | Installable as a PWA; after initial preparation, the app shell can start offline |

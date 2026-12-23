@@ -215,6 +215,17 @@ export function formatStageStats(
     除去した浮遊成分数: ['除去した浮遊成分数', 'Floating components removed'],
     除去した浮遊成分の面数: ['除去した浮遊成分の面数', 'Faces in removed components'],
     反転した面数: ['反転した面数', 'Faces flipped'],
+    処理前の点数: ['処理前の点数', 'Points before'],
+    除去した外れ値数: ['除去した外れ値数', 'Outliers removed'],
+    間引いた点数: ['間引いた点数', 'Points thinned'],
+    埋めた穴数: ['埋めた穴数', 'Holes filled'],
+    穴埋めで追加した面数: ['穴埋めで追加した面数', 'Faces added by hole filling'],
+    埋めなかった境界ループ数: ['埋めなかった境界ループ数', 'Boundary loops not filled'],
+    '未処理(非多様体辺に接する)': ['未処理(非多様体辺に接する)', 'Not filled (touches non-manifold edge)'],
+    '未処理(分岐)': ['未処理(分岐)', 'Not filled (branched)'],
+    '未処理(向き不整合)': ['未処理(向き不整合)', 'Not filled (inconsistent winding)'],
+    '未処理(辺数超過)': ['未処理(辺数超過)', 'Not filled (over edge limit)'],
+    '未処理(三角形化不可)': ['未処理(三角形化不可)', 'Not filled (no usable triangulation)'],
     境界辺数: ['境界辺数', 'Boundary edges'],
     非多様体辺数: ['非多様体辺数', 'Non-manifold edges'],
     向き不整合辺数: ['向き不整合辺数', 'Inconsistent winding edges'],
@@ -225,9 +236,9 @@ export function formatStageStats(
   };
   return Object.entries(stats)
     .map(([key, value]) => {
-      const label = labels[key]?.[language === 'ja' ? 0 : 1] ?? key;
+      const label = Object.hasOwn(labels, key) ? labels[key][language === 'ja' ? 0 : 1] : key;
       const renderedValue =
-        typeof value === 'string' && failedNotes[value]
+        typeof value === 'string' && Object.hasOwn(failedNotes, value)
           ? failedNotes[value][language === 'ja' ? 0 : 1]
           : value;
       return `${label}: ${renderedValue}`;

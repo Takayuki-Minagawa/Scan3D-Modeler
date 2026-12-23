@@ -1,4 +1,3 @@
-import { coordinateStageId } from '../geometry/coordinateFrame';
 import { strToU8, Zip, ZipPassThrough, Unzip, UnzipInflate } from 'fflate';
 import { db, uid, now } from '../db/db';
 import type { AssetMeta, Project, Stage } from '../types';
@@ -15,17 +14,14 @@ import {
   MAX_ZIP_BYTES,
   validateZipExportLayout,
 } from './zipLimits';
+import { normalizeImportedStageSequences } from './zipSchema';
 import {
-  expectFiniteNumber,
-  expectOnlyKeys,
-  expectRecord,
-  normalizeImportedStageSequences,
-  validateAsset,
-  validateProject,
-  validateStage,
-} from './zipSchema';
-
-export { normalizeImportedStageSequences };
+  buildManifest,
+  closeRunningStage,
+  parseManifest,
+  validateManifestReferences,
+  type Manifest,
+} from './zipReferences';
 
 /**
  * プロジェクトZIP入出力(作業計画 1A-3)。
@@ -40,14 +36,6 @@ export { normalizeImportedStageSequences };
  * したがって実行中(running)のstageは、取り込み先で再開できず永久に
  * 実行中のまま残ってしまうため、エクスポート対象から除外する。
  */
-interface Manifest {
-  format: 'scan2fem-project';
-  version: 1 | 2;
-  exportedAt: number;
-  project: Project;
-  stages: Stage[];
-  assets: AssetMeta[];
-}
 
 export interface ExportZipResult {
   blob: Blob;
@@ -81,9 +69,8 @@ async function snapshotProject(projectId: string): Promise<ProjectSnapshot> {
   if (!project) throw new Error('プロジェクトが見つかりません');
   const allStages = await tx.objectStore('stages').index('byProject').getAll(projectId);
   const allAssets = await tx.objectStore('assets').index('byProject').getAll(projectId);
-  const stages = allStages.filter((s) => s.status !== 'running');
-  const stageIds = new Set(stages.map((s) => s.id));
-  const assets = allAssets.filter((a) => a.stageId === null || stageIds.has(a.stageId));
+  const manifest = buildManifest(project, allStages, allAssets, now());
+  const { stages, assets } = manifest;
   const blobs = new Map<string, Blob>();
   for (const a of assets) {
     const rec = await tx.objectStore('blobs').get(a.id);
@@ -99,14 +86,6 @@ async function snapshotProject(projectId: string): Promise<ProjectSnapshot> {
   }
   await tx.done;
 
-  const manifest: Manifest = {
-    format: 'scan2fem-project',
-    version: 2,
-    exportedAt: now(),
-    project,
-    stages,
-    assets,
-  };
   const manifestBytes = strToU8(JSON.stringify(manifest));
   const { zipBytes } = validateZipExportLayout(manifestBytes.byteLength, assets);
   return { manifest, manifestBytes, zipBytes, blobs,
@@ -444,150 +423,9 @@ async function importProjectEntries(entries: Map<string, Blob>): Promise<Project
   } catch {
     throw new Error('project.json がJSONとして不正です');
   }
-  const manifestRecord = expectRecord(parsed, 'ルート');
-  expectOnlyKeys(
-    manifestRecord,
-    ['format', 'version', 'exportedAt', 'project', 'stages', 'assets'],
-    'ルート',
-  );
-  if (manifestRecord.format !== 'scan2fem-project') {
-    throw new Error('対応していない形式です');
-  }
-  if (manifestRecord.version !== 1 && manifestRecord.version !== 2) {
-    throw new Error('このZIPは新しい形式です。アプリを更新してから再度インポートしてください');
-  }
-  expectFiniteNumber(manifestRecord.exportedAt, 'exportedAt', { min: 0 });
-  if (!Array.isArray(manifestRecord.stages) || !Array.isArray(manifestRecord.assets)) {
-    throw new Error('project.json のプロジェクト・段階・アセット構造が不正です');
-  }
-  validateProject(manifestRecord.project);
-  manifestRecord.stages.forEach((stage, index) => validateStage(stage, index));
-  manifestRecord.assets.forEach((asset, index) => validateAsset(asset, index));
-  const manifest: Manifest = {
-    format: 'scan2fem-project',
-    version: manifestRecord.version,
-    exportedAt: manifestRecord.exportedAt as number,
-    project: manifestRecord.project,
-    stages: manifestRecord.stages,
-    assets: manifestRecord.assets,
-  };
-
-  const stageIds = new Set<string>();
-  const stageById = new Map<string, Stage>();
-  for (const stage of manifest.stages) {
-    if (stage.projectId !== manifest.project.id) {
-      throw new Error(`段階「${stage.id}」のプロジェクト参照が不正です`);
-    }
-    if (stageIds.has(stage.id)) {
-      throw new Error('project.json に不正または重複した段階IDがあります');
-    }
-    stageIds.add(stage.id);
-    stageById.set(stage.id, stage);
-  }
-  for (const stage of manifest.stages) {
-    if (stage.sourceStageId === stage.id) {
-      throw new Error(`段階「${stage.id}」が自分自身を参照しています`);
-    }
-    if (
-      stage.sourceStageId !== undefined &&
-      stage.sourceStageId !== null &&
-      !stageIds.has(stage.sourceStageId)
-    ) {
-      throw new Error(`段階「${stage.id}」の参照元がZIP内にありません`);
-    }
-  }
-  for (const stage of manifest.stages) {
-    const seen = new Set([stage.id]);
-    let current: Stage | undefined = stage;
-    while (current?.sourceStageId) {
-      if (seen.has(current.sourceStageId)) {
-        throw new Error(`段階「${stage.id}」の参照関係が循環しています`);
-      }
-      seen.add(current.sourceStageId);
-      current = stageById.get(current.sourceStageId);
-    }
-  }
-
-  const assetById = new Map<string, AssetMeta>();
-  for (const asset of manifest.assets) {
-    if (asset.projectId !== manifest.project.id) {
-      throw new Error(`アセット「${asset.name}」のプロジェクト参照が不正です`);
-    }
-    if (assetById.has(asset.id)) {
-      throw new Error('project.json に不正または重複したアセットIDがあります');
-    }
-    if (asset.stageId !== null && !stageIds.has(asset.stageId)) {
-      throw new Error(`アセット「${asset.name}」の段階参照がZIP内にありません`);
-    }
-    assetById.set(asset.id, asset);
-  }
-  if (entries.size !== manifest.assets.length + 1 ||
-      [...entries.keys()].some((name) => name !== 'project.json' &&
-        !assetById.has(name.slice('assets/'.length)))) {
-    throw new Error('ZIPにマニフェストから参照されない項目があります');
-  }
-
-  const calibration = manifest.project.scaleCalibration as
-    | (NonNullable<Project['scaleCalibration']> & {
-        sourceStageId?: string | null;
-        sourceAssetId?: string | null;
-      })
-    | undefined;
-  if (calibration) {
-    const hasSourceStage = typeof calibration.sourceStageId === 'string';
-    const hasSourceAsset = typeof calibration.sourceAssetId === 'string';
-    if (hasSourceStage !== hasSourceAsset) {
-      throw new Error('2点校正の参照元は段階とアセットの両方が必要です');
-    }
-    if (hasSourceStage && !stageIds.has(calibration.sourceStageId as string)) {
-      throw new Error('2点校正の参照元段階がZIP内にありません');
-    }
-    if (hasSourceAsset && !assetById.has(calibration.sourceAssetId as string)) {
-      throw new Error('2点校正の参照元アセットがZIP内にありません');
-    }
-    if (hasSourceStage && hasSourceAsset) {
-      const sourceAsset = assetById.get(calibration.sourceAssetId as string)!;
-      const assetStage = sourceAsset.stageId ? stageById.get(sourceAsset.stageId) : undefined;
-      if (
-        !['pointcloud', 'mesh'].includes(sourceAsset.kind) ||
-        coordinateStageId(sourceAsset, assetStage, stageById) !== calibration.sourceStageId
-      ) {
-        throw new Error('2点校正の参照元と座標系列が一致しません');
-      }
-    }
-  }
-  for (const asset of manifest.assets) {
-    if (asset.thumbnailAssetId) {
-      const thumbnail = assetById.get(asset.thumbnailAssetId);
-      if (
-        !['image', 'frame'].includes(asset.kind) ||
-        thumbnail?.kind !== 'thumbnail' ||
-        thumbnail.sourceAssetId !== asset.id ||
-        thumbnail.stageId !== asset.stageId
-      ) {
-        throw new Error(`アセット「${asset.name}」のサムネイル参照が不正です`);
-      }
-    }
-    if (asset.kind === 'thumbnail') {
-      const source = asset.sourceAssetId ? assetById.get(asset.sourceAssetId) : undefined;
-      if (
-        !source ||
-        !['image', 'frame'].includes(source.kind) ||
-        source.thumbnailAssetId !== asset.id ||
-        source.stageId !== asset.stageId
-      ) {
-        throw new Error(`サムネイル「${asset.name}」の原画参照が不正です`);
-      }
-    } else if (asset.kind === 'frame' && asset.sourceAssetId) {
-      // frame → 抽出元video。動画だけ削除済みの参照切れは復元時に外す(下の振り直しで処理)。
-      const source = assetById.get(asset.sourceAssetId);
-      if (source && source.kind !== 'video') {
-        throw new Error(`フレーム「${asset.name}」の抽出元参照が不正です`);
-      }
-    } else if (asset.sourceAssetId) {
-      throw new Error(`アセット「${asset.name}」に不正な原画参照があります`);
-    }
-  }
+  const manifest = parseManifest(parsed);
+  const assetById = validateManifestReferences(manifest, [...entries.keys()]);
+  const calibration = manifest.project.scaleCalibration;
 
   // 書き込みを始める前に、全アセットの本体データがZIP内に揃っているかを
   // 検証する(欠落を黙って飛ばすと「成功」表示なのに表示・出力できない
@@ -651,18 +489,10 @@ async function importProjectEntries(entries: Map<string, Blob>): Promise<Project
     updatedAt: t,
   };
   const stages: Stage[] = manifest.stages.map((s) => ({
-    ...s,
+    ...closeRunningStage(s),
     id: remap(s.id),
     projectId: project.id,
     sourceStageId: s.sourceStageId ? remap(s.sourceStageId) : null,
-    // 旧形式ZIPに実行中stageが含まれる場合、ジョブ実行状態(checkpoint)は
-    // 引き継げないため失敗扱いに変換する(永久に実行中のまま残るのを防ぐ)
-    ...(s.status === 'running'
-      ? {
-          status: 'failed' as const,
-          note: [s.note, '実行途中に出力されたZIPのため中断扱い'].filter(Boolean).join(' / '),
-        }
-      : null),
   }));
   // 旧v1実装が出力したZIPには同一(kind, seq)の段階が含まれ得る。そのまま
   // 書き込むとv2の一意index(byProjectKindSeq)に違反してトランザクション

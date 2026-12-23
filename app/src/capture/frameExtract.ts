@@ -3,6 +3,7 @@ import { createStage, setStageStatus } from '../db/stages';
 import { scoreImageData, thumbDiff, DEFAULT_BLUR_THRESHOLD } from '../jobs/blurClient';
 import { throwIfStopped, type JobContext } from '../jobs/runner';
 import { JobTextError, jobText } from '../jobs/text';
+import type { AssetMeta } from '../types';
 import {
   blobToImageData,
   bitmapToImageData,
@@ -16,6 +17,7 @@ import {
  * - ブレ判定(Workerでラプラシアン分散)
  * - 直前採用フレームとの重複判定(縮小グレー画像の平均絶対差)
  * - 1フレーム処理ごとにチェックポイント保存 → 中断後は続きから再開
+ *   (保存直後・チェックポイント前に落ちたフレームは、再開時に照合して再利用する)
  */
 export interface ExtractParams {
   videoAssetId: string;
@@ -24,7 +26,7 @@ export interface ExtractParams {
   [key: string]: unknown;
 }
 
-interface ExtractCheckpoint {
+export interface ExtractCheckpoint {
   stageId: string;
   nextMs: number;
   kept: number;
@@ -36,6 +38,69 @@ interface ExtractCheckpoint {
 }
 
 const DEDUP_DIFF_THRESHOLD = 2.0;
+
+/** 段階に保存済みで、チェックポイントには未反映のフレーム。キーは動画内時刻(ms)。 */
+export function unrecordedFrames(
+  cp: Pick<ExtractCheckpoint, 'stageId' | 'nextMs'>,
+  assets: AssetMeta[],
+): Map<number, AssetMeta> {
+  const frames = new Map<number, AssetMeta>();
+  for (const asset of assets) {
+    const timeMs = asset.meta?.timeMs;
+    if (
+      asset.kind === 'frame' &&
+      asset.stageId === cp.stageId &&
+      typeof timeMs === 'number' &&
+      timeMs >= Math.round(cp.nextMs)
+    ) {
+      frames.set(timeMs, asset);
+    }
+  }
+  return frames;
+}
+
+/**
+ * 1コマ分の採否を決め、必要なら save() で保存してからチェックポイントを進める。
+ * saved(前回保存済みの同じコマ)があれば保存せず、保存時と同じ状態遷移だけを行う。
+ *
+ * 重複判定は2系統の基準で行う:
+ * - 採用の基準(lastThumb)は「直前に採用した鮮明フレーム」のみ。
+ *   ブレ除外フレームを基準にすると、同じ構図でピントの合った次の
+ *   フレームまで重複扱いになって良品を失うため
+ * - ブレフレーム同士は直前に保存したブレフレーム(lastBlurThumb)とも
+ *   比較する。これがないと全編ブレの動画で毎コマ全解像度JPEGを
+ *   保存し続け、端末の保存容量を使い切ってしまうため
+ */
+export async function advanceFrame(
+  cp: ExtractCheckpoint,
+  frame: { t: number; stepMs: number; sharp: boolean; thumb: Float32Array },
+  saved: Pick<AssetMeta, 'quality'> | undefined,
+  save: () => Promise<void>,
+): Promise<void> {
+  const { thumb } = frame;
+  // 保存済みなら、一覧に残っている判定結果と採用数を一致させる
+  const sharp = saved?.quality?.sharp ?? frame.sharp;
+  const dupOfSharp =
+    cp.lastThumb !== null && thumbDiff(cp.lastThumb, thumb) < DEDUP_DIFF_THRESHOLD;
+  const dupOfBlur =
+    !sharp &&
+    cp.lastBlurThumb != null &&
+    thumbDiff(cp.lastBlurThumb, thumb) < DEDUP_DIFF_THRESHOLD;
+  if (saved || (!dupOfSharp && !dupOfBlur)) {
+    if (!saved) await save();
+    if (sharp) {
+      cp.kept++;
+      cp.lastThumb = thumb;
+      cp.lastBlurThumb = null; // 構図が進んだためブレ側の基準はリセット
+    } else {
+      // ブレフレームは参考用に除外印付きで保存するだけで、
+      // 採用数にも採用側の重複基準にも含めない
+      cp.lastBlurThumb = thumb;
+    }
+  }
+  cp.scanned++;
+  cp.nextMs = frame.t + frame.stepMs;
+}
 
 export async function extractFramesEngine(
   ctx: JobContext<ExtractParams, ExtractCheckpoint>,
@@ -85,28 +150,20 @@ export async function extractFramesEngine(
     const c2d = canvas.getContext('2d');
     if (!c2d) throw new JobTextError(jobText('error.canvasUnavailable'));
 
+    // フレーム保存とチェックポイント保存は別transactionのため、その間に落ちると
+    // 「保存済みだが未記録」のフレームが残る。再開時に照合して二重保存を防ぐ
+    const savedFrames = ctx.checkpoint
+      ? unrecordedFrames(cp, await listAssets(ctx.job.projectId, ['frame']))
+      : new Map<number, AssetMeta>();
+
     for (let t = cp.nextMs; t <= durationMs; t += stepMs) {
       throwIfStopped(ctx.signal);
       await seek(video, t / 1000);
       c2d.drawImage(video, 0, 0);
       const { score, thumb } = await scoreImageData(bitmapToImageData(video));
-      cp.scanned++;
       const sharp = score >= blurThreshold;
 
-      // 重複判定は2系統の基準で行う:
-      // - 採用の基準(lastThumb)は「直前に採用した鮮明フレーム」のみ。
-      //   ブレ除外フレームを基準にすると、同じ構図でピントの合った次の
-      //   フレームまで重複扱いになって良品を失うため
-      // - ブレフレーム同士は直前に保存したブレフレーム(lastBlurThumb)とも
-      //   比較する。これがないと全編ブレの動画で毎コマ全解像度JPEGを
-      //   保存し続け、端末の保存容量を使い切ってしまうため
-      const dupOfSharp =
-        cp.lastThumb !== null && thumbDiff(cp.lastThumb, thumb) < DEDUP_DIFF_THRESHOLD;
-      const dupOfBlur =
-        !sharp &&
-        cp.lastBlurThumb != null &&
-        thumbDiff(cp.lastBlurThumb, thumb) < DEDUP_DIFF_THRESHOLD;
-      if (!dupOfSharp && !dupOfBlur) {
+      await advanceFrame(cp, { t, stepMs, sharp, thumb }, savedFrames.get(Math.round(t)), async () => {
         const [frameBlob, thumbnail] = await Promise.all([
           canvasToBlob(canvas, 'image/jpeg', 0.85),
           createThumbnailFromSource(canvas),
@@ -129,18 +186,7 @@ export async function extractFramesEngine(
             height: canvas.height,
           },
         });
-        if (sharp) {
-          cp.kept++;
-          cp.lastThumb = thumb;
-          cp.lastBlurThumb = null; // 構図が進んだためブレ側の基準はリセット
-        } else {
-          // ブレフレームは参考用に除外印付きで保存するだけで、
-          // 採用数にも採用側の重複基準にも含めない
-          cp.lastBlurThumb = thumb;
-        }
-      }
-
-      cp.nextMs = t + stepMs;
+      });
       await ctx.saveCheckpoint(cp);
       ctx.report(
         Math.min(0.999, t / durationMs),
