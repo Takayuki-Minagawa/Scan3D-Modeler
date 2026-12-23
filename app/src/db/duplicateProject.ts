@@ -1,7 +1,8 @@
-import type { AssetMeta, Project, Stage } from '../types';
+import type { AssetMeta, Stage } from '../types';
 import { readBrowserStorage } from '../storage/browserStorage';
 import { normalizeByteSize } from '../storage/metrics';
 import { db, now, uid } from './db';
+import { remapProjectRecords, type ProjectRecords, type RemappedRecords } from './remapProjectRecords';
 
 export const DUPLICATE_ERRORS = {
   running: '実行中のジョブがあります。一時停止または完了させてから複製してください',
@@ -12,17 +13,7 @@ export const DUPLICATE_ERRORS = {
     '本体データが見つからないか保存サイズと一致しないアセットがあるため、複製を中止しました(複製は保存されていません)',
 } as const;
 
-export interface ProjectRecords {
-  project: Project;
-  stages: readonly Stage[];
-  assets: readonly AssetMeta[];
-}
-
-export interface DuplicatedRecords {
-  project: Project;
-  stages: Stage[];
-  /** 本体(Blob)は originalId のものを meta.id へ複写する。 */
-  assets: Array<{ originalId: string; meta: AssetMeta }>;
+export interface DuplicatedRecords extends RemappedRecords {
   /** 実行中(未完了)のため除外した段階数 */
   excludedRunningStages: number;
   /** 参照元が複製対象に含まれず、2点校正を引き継げなかった */
@@ -64,60 +55,18 @@ export function buildDuplicateRecords(
 ): DuplicatedRecords {
   const { project } = source;
   const { stages, assets } = selectDuplicable(source.stages, source.assets);
-  const stageIds = new Map(stages.map((stage) => [stage.id, options.createId()]));
-  const assetIds = new Map(assets.map((asset) => [asset.id, options.createId()]));
-  const projectId = options.createId();
-
-  const { scaleCalibration: calibration, ...details } = project;
-  const copy: Project = {
-    ...details,
-    id: projectId,
-    name: duplicateProjectName(project.name, options.existingNames),
-    createdAt: options.timestamp,
-    updatedAt: options.timestamp,
-  };
-  // 参照元のない校正はどの形状にも適用されず、ZIP取込でも拒否されうるため、由来を保てなければ引き継がない。
-  const droppedCalibration = Boolean(
-    calibration &&
-      ((calibration.sourceStageId && !stageIds.has(calibration.sourceStageId)) ||
-        (calibration.sourceAssetId && !assetIds.has(calibration.sourceAssetId))),
-  );
-  if (calibration && !droppedCalibration) {
-    copy.scaleCalibration = {
-      ...calibration,
-      ...(calibration.sourceStageId
-        ? { sourceStageId: stageIds.get(calibration.sourceStageId) }
-        : null),
-      ...(calibration.sourceAssetId
-        ? { sourceAssetId: assetIds.get(calibration.sourceAssetId) }
-        : null),
-    };
-  } else if (droppedCalibration) {
-    copy.scaleMethod = 'later';
-  }
-
+  const copy = remapProjectRecords({ project, stages, assets }, options.createId);
+  // 参照元のない校正はZIP取込でも拒否されうるため、由来を保てなければ引き継がない。
+  const droppedCalibration = Boolean(project.scaleCalibration && !copy.project.scaleCalibration);
   return {
-    project: copy,
-    stages: stages.map((stage) => ({
-      ...stage,
-      id: stageIds.get(stage.id)!,
-      projectId,
-      sourceStageId: (stage.sourceStageId && stageIds.get(stage.sourceStageId)) || null,
-    })),
-    assets: assets.map((asset) => {
-      const { thumbnailAssetId, sourceAssetId, ...rest } = asset;
-      const meta: AssetMeta = {
-        ...rest,
-        id: assetIds.get(asset.id)!,
-        projectId,
-        stageId: asset.stageId === null ? null : stageIds.get(asset.stageId)!,
-      };
-      const thumbnail = thumbnailAssetId && assetIds.get(thumbnailAssetId);
-      const original = sourceAssetId && assetIds.get(sourceAssetId);
-      if (thumbnail) meta.thumbnailAssetId = thumbnail;
-      if (original) meta.sourceAssetId = original;
-      return { originalId: asset.id, meta };
-    }),
+    ...copy,
+    project: {
+      ...copy.project,
+      name: duplicateProjectName(project.name, options.existingNames),
+      createdAt: options.timestamp,
+      updatedAt: options.timestamp,
+      ...(droppedCalibration ? { scaleMethod: 'later' as const } : null),
+    },
     excludedRunningStages: source.stages.length - stages.length,
     droppedCalibration,
   };
