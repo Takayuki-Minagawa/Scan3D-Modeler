@@ -491,6 +491,23 @@ test('cleaned surfaces resolve to the coordinate frame of their original series'
   for (const id of ['stl', 'stl-c1', 'stl-c2']) assert.equal(frame(id), 'stl');
   assert.equal(frame('orphan'), 'missing');
   assert.ok(frame('loop-a'));
+  // フィルタ済み点群は元の点群の系列。目印のない dense はたどらない。
+  const params = { operation: 'pointFilter' };
+  for (const stage of [
+    { id: 'f1', kind: 'dense', sourceStageId: 'dense', params }, { id: 'f2', kind: 'dense', sourceStageId: 'f1', params },
+    { id: 'f2-surface', kind: 'surface', sourceStageId: 'f2' }, { id: 'f2-c', kind: 'cleaned', sourceStageId: 'f2-surface' },
+    { id: 'f-root', kind: 'dense', sourceStageId: null, params },
+    { id: 'f-loop', kind: 'dense', sourceStageId: 'f-loop2', params }, { id: 'f-loop2', kind: 'dense', sourceStageId: 'f-loop', params },
+    { id: 'unmarked', kind: 'dense', sourceStageId: 'dense', params: { cellSize: 1 } },
+  ]) byId.set(stage.id, stage);
+  assert.equal(frame('f1', 'pointcloud'), 'dense');
+  assert.equal(frame('f2', 'pointcloud'), 'dense');
+  assert.equal(frame('f2-surface'), 'dense');
+  assert.equal(frame('f2-c'), 'dense');
+  assert.equal(frame('f-root', 'pointcloud'), 'f-root');
+  assert.ok(frame('f-loop', 'pointcloud'));
+  assert.equal(frame('unmarked', 'pointcloud'), 'unmarked');
+  assert.equal(scaleSourceForEntry({ asset: { id: 'a', kind: 'pointcloud' }, stage: byId.get('f1') }).stageId, 'dense');
   assert.deepEqual(
     scaleSourceForEntry({ asset: { id: 'a', kind: 'mesh', stageId: 'demo-c1' }, stage: byId.get('demo-c1'), coordinateStageId: 'dense' }),
     { stageId: 'dense', assetId: 'a' },

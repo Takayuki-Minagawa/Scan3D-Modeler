@@ -118,6 +118,10 @@ export function ManualDialog({ open, onClose }: ManualDialogProps) {
                 '同じ画面の「サーフェスのクリーニング」で、頂点の溶接、退化面・重複面・浮遊成分の除去、面の向きの統一を行い、結果を新しい履歴として保存できます。最大辺数を指定すると、平坦に近い小さな穴も埋められます(大きな欠損や曲面の復元には使えません)。自己交差の検査・解消は行いません。',
                 'Surface cleaning on the same screen welds vertices, removes degenerate, duplicate and floating faces, and unifies face orientation, saving the result as new history. With a maximum edge count it also fills small, nearly flat holes, but cannot restore large missing areas or curved surfaces. Self-intersections are not checked or resolved.',
               )}</li>
+              <li>{tr(
+                '「点群のフィルタ」では、周囲から離れた点の除去と、セル幅を指定した間引きができます。元の点群は残り、結果は新しい履歴になります。',
+                'Point cloud filter removes points far from their neighbors and thins the cloud by cell size. The original stays, and the result is saved as new history.',
+              )}</li>
               <li>{tr('「出力」からプロジェクトZIPを保存します。形状は保存履歴を選び、点群ならPLY、サーフェスならPLY・STL・MSH・VTK・INP・OBJで保存できます。MSH・VTK・INP・OBJも表面の三角形メッシュ(シェル)で、ソリッドFEMメッシュではありません。INPは厚さ・材料・シェル断面の定義が別途必要です。読込先でもプロジェクトと同じ単位を指定してください。', 'Save a project ZIP from Export. Choose geometry from history: PLY for points, or PLY, STL, MSH, VTK, INP or OBJ for surfaces. MSH, VTK, INP and OBJ are also triangular surface (shell) meshes, not solid FEM meshes; INP still needs thickness, material and a shell section. Select the same project unit in the receiving application.')}</li>
             </ol>
           </section>

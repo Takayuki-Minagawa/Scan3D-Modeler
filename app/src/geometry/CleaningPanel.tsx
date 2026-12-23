@@ -8,6 +8,7 @@ import { CLEANING_ERRORS, isValidMaxHoleEdges, type CleaningStats } from './clea
 import { cleanGeometryBlob } from './cleaningClient';
 import { HOLE_MAX_EDGES } from './holeFilling';
 import { geometryHistoryLabel, geometryOriginLabel } from './labels';
+import { parseNumber } from './numberInput';
 import { diagnosticScale } from './report';
 import { geometryBlob, type GeometryAsset } from './repository';
 
@@ -26,11 +27,6 @@ const ERROR_EN: Record<string, string> = {
 function localizeCleaningError(cause: unknown): LocalizedError {
   const ja = cause instanceof Error ? cause.message : String(cause);
   return ERROR_EN[ja] ? { ja, en: ERROR_EN[ja] } : localizeError(cause);
-}
-
-/** 空欄は0とみなさず、不正な入力として扱う。 */
-function parseNumber(text: string): number {
-  return text.trim() ? Number(text) : NaN;
 }
 
 export function CleaningPanel(props: {
